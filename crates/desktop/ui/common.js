@@ -63,16 +63,41 @@ async function setNotifySettings(sound, preview) {
   await invoke("set_notify_settings", { sound, preview });
 }
 
+// WebKitGTK on Linux cannot play media straight from the app's own tauri://
+// scheme (WebKit bug 146351): play() fails with NotSupportedError and the
+// sound never comes. A blob: URL of the same file plays on every system, so
+// each sound is fetched once and played from memory after that.
+const soundUrls = new Map();
+
+function soundUrl(id) {
+  let url = soundUrls.get(id);
+  if (!url) {
+    url = fetch(`sounds/${id}.wav`)
+      .then((response) => {
+        if (!response.ok) throw new Error(`sounds/${id}.wav: ${response.status}`);
+        return response.blob();
+      })
+      .then((blob) => URL.createObjectURL(blob));
+    // A failed fetch is tried again next time.
+    url.catch(() => soundUrls.delete(id));
+    soundUrls.set(id, url);
+  }
+  return url;
+}
+
 // `force` plays even with sounds off, for trying a sound in the settings.
 function playSound(id, volume = 0.7, force = false) {
   if (!id || id === "none" || (!force && !soundsOn())) return;
-  try {
-    const audio = new Audio(`sounds/${id}.wav`);
-    audio.volume = volume;
-    audio.play().catch(() => {});
-  } catch {
-    // No audio device: stay silent.
-  }
+  soundUrl(id)
+    .then((url) => {
+      const audio = new Audio(url);
+      audio.volume = volume;
+      return audio.play();
+    })
+    .catch((err) => {
+      // No audio device or no such sound: stay silent, but say why.
+      console.warn("Szept: no sound", id, err);
+    });
 }
 
 const sounds = {
