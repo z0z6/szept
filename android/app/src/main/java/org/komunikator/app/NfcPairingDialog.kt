@@ -3,6 +3,9 @@ package org.komunikator.app
 import android.app.Activity
 import android.content.ContextWrapper
 import android.content.Intent
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import android.widget.Toast
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -38,12 +42,14 @@ import uniffi.komunikator_ffi.PairedPeer
 
 /**
  * The pairing window: while it is open, touching another phone with the same
- * window open exchanges identifiers. Each person then compares the code on
- * both screens before the contact is saved.
+ * window open exchanges identifiers. With code confirmation on (the default),
+ * each person compares the code on both screens before the contact is saved;
+ * with it off, the contact is saved on the tap and the window closes.
  */
 @Composable
-fun NfcPairingDialog(model: Messenger, onDismiss: () -> Unit) {
+fun NfcPairingDialog(model: Messenger, appearance: Appearance, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val view = LocalView.current
     val ui by NfcPairing.ui.collectAsState()
     DisposableEffect(Unit) {
         NfcPairing.open()
@@ -61,9 +67,41 @@ fun NfcPairingDialog(model: Messenger, onDismiss: () -> Unit) {
         }
     }
 
+    // A forgotten window stops answering taps and switching NFC modes.
+    LaunchedEffect(ui.phase == NfcPairing.Phase.PAIRED) {
+        if (ui.phase != NfcPairing.Phase.PAIRED) {
+            // Counted from the opening, so turning the phone does not restart it.
+            delay(NfcPairing.remainingMs())
+            toast(context, t("Okno parowania NFC zamknęło się po 2 minutach."))
+            onDismiss()
+        }
+    }
+
     val peer = ui.peer
     if (ui.phase == NfcPairing.Phase.PAIRED && peer != null) {
-        ConfirmPairingDialog(model, peer, onDismiss)
+        LaunchedEffect(peer.id) { buzz(view) }
+        if (appearance.nfcConfirm) {
+            ConfirmPairingDialog(model, peer, onDismiss)
+        } else {
+            // The fast way: save at once under a free name and close.
+            LaunchedEffect(peer.id) {
+                // Drawn again after the phone turned: saved already.
+                if (!NfcPairing.claimSave()) return@LaunchedEffect
+                val existing = model.aliasOf(peer.id)
+                if (existing != null) {
+                    toast(context, t("{alias} jest już w Twoich kontaktach.", "alias" to existing))
+                    onDismiss()
+                } else {
+                    model.addPairedContact(model.suggestAlias(peer.name), peer.id) { saved ->
+                        toast(
+                            context,
+                            if (saved != null) t("Dodano kontakt {alias}.", "alias" to saved) else t("Nie udało się zapisać kontaktu."),
+                        )
+                        onDismiss()
+                    }
+                }
+            }
+        }
         return
     }
 
@@ -80,7 +118,9 @@ fun NfcPairingDialog(model: Messenger, onDismiss: () -> Unit) {
                     NfcPairing.Phase.NFC_OFF -> {
                         Text(t("NFC jest wyłączone. Włącz je w ustawieniach i wróć tutaj."))
                         OutlinedButton(onClick = {
-                            context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS))
+                            // Some phones have no NFC screen of their own.
+                            runCatching { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }
+                                .recoverCatching { context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
                         }) { Text(t("Włącz NFC")) }
                     }
                     NfcPairing.Phase.STOPPED -> Unit
@@ -108,6 +148,7 @@ fun NfcPairingDialog(model: Messenger, onDismiss: () -> Unit) {
 /** Shows the code both people compare, then saves the contact on "same code". */
 @Composable
 private fun ConfirmPairingDialog(model: Messenger, peer: PairedPeer, onDismiss: () -> Unit) {
+    val context = LocalContext.current
     val state by model.state.collectAsState()
     val existing = remember(peer.id) { model.aliasOf(peer.id) }
     var alias by remember(peer.id) { mutableStateOf(model.suggestAlias(peer.name)) }
@@ -173,7 +214,16 @@ private fun ConfirmPairingDialog(model: Messenger, peer: PairedPeer, onDismiss: 
         confirmButton = {
             TextButton(
                 onClick = {
-                    model.addPairedContact(wanted, peer.id)
+                    model.addPairedContact(wanted, peer.id) { saved ->
+                        toast(
+                            context,
+                            if (saved != null) {
+                                t("Dodano kontakt {alias}. Gdy druga osoba też potwierdzi kod, możecie pisać.", "alias" to saved)
+                            } else {
+                                t("Nie udało się zapisać kontaktu.")
+                            },
+                        )
+                    }
                     onDismiss()
                 },
                 enabled = oneWord && !taken,
@@ -189,4 +239,14 @@ private tailrec fun android.content.Context.findActivity(): Activity? = when (th
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+private fun toast(context: android.content.Context, text: String) =
+    Toast.makeText(context.applicationContext, text, Toast.LENGTH_SHORT).show()
+
+/** A short buzz when the phones found each other. */
+private fun buzz(view: android.view.View) {
+    view.performHapticFeedback(
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS,
+    )
 }

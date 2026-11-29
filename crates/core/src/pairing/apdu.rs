@@ -126,6 +126,7 @@ pub struct Reader {
     m1: Option<Vec<u8>>,
     started: Instant,
     commands: u32,
+    reached: bool,
 }
 
 impl Reader {
@@ -154,6 +155,7 @@ impl Reader {
                 m1: Some(m1),
                 started: Instant::now(),
                 commands: 1,
+                reached: false,
             },
             select_command(),
         ))
@@ -164,6 +166,13 @@ impl Reader {
         self.pending.reverse();
         self.reply.clear();
         ReaderStep::Send(self.pending.pop().expect("a message is never empty"))
+    }
+
+    /// The other side answered as a Szept phone with its pairing window
+    /// open. Anything else touched (a bank card, a transit pass) never gets
+    /// this far, so only real attempts count against a limit.
+    pub fn reached_peer(&self) -> bool {
+        self.reached
     }
 
     /// Takes the card's answer to the last command.
@@ -202,6 +211,7 @@ impl Reader {
                 "the other phone has a different version of Szept"
             );
             self.expect = Expect::M2;
+            self.reached = true;
             let m1 = self.m1.take().expect("M1 is sent once");
             return Ok(self.send_message(&m1));
         }
@@ -283,6 +293,12 @@ impl Card {
     /// nothing more.
     pub fn paired(&self) -> Option<&Paired> {
         self.paired.as_ref()
+    }
+
+    /// No pairing came of [`MAX_EXCHANGES`] tries: the card answers nothing
+    /// more until a new window opens.
+    pub fn exhausted(&self) -> bool {
+        self.paired.is_none() && self.exchanges >= MAX_EXCHANGES && self.exchange.is_none()
     }
 
     /// An exchange is under way: the phones are touching.
@@ -572,6 +588,22 @@ mod tests {
             card.deactivated();
         }
         assert_eq!(card.process(&select_command()), SW_NOT_READY);
+        assert!(card.exhausted());
+    }
+
+    #[test]
+    fn only_a_szept_phone_counts_as_reached() {
+        let (a, b) = (Identity::in_memory(), Identity::in_memory());
+        let (mut reader, first) = Reader::start(&a, "Ala", 253).unwrap();
+        assert!(!reader.reached_peer());
+        // A bank card knows no Szept: "no such application".
+        assert!(reader.on_response(&SW_NOT_FOUND).is_err());
+        assert!(!reader.reached_peer());
+
+        let (mut reader, _) = Reader::start(&a, "Ala", 253).unwrap();
+        let mut card = Card::new(&b, "Ola");
+        reader.on_response(&card.process(&first)).unwrap();
+        assert!(reader.reached_peer());
     }
 
     #[test]

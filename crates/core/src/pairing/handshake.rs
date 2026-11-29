@@ -68,6 +68,19 @@ const M2_FIXED: usize = X25519_LEN + CT_LEN + RANDOM_LEN;
 /// No pairing message is longer than this; anything longer is an attack.
 pub const MAX_MESSAGE_LEN: usize = M2_FIXED + PAYLOAD_MAX + TAG_LEN;
 
+/// The input check FIPS 203 (section 7.2) asks for before encapsulating:
+/// every 12-bit coefficient of the key's vector is below q = 3329. The
+/// library takes keys without it.
+fn is_ml_kem_768_key(ek: &[u8]) -> bool {
+    const Q: u16 = 3329;
+    ek.len() == EK_LEN
+        && ek[..EK_LEN - 32].chunks_exact(3).all(|b| {
+            let first = u16::from(b[0]) | (u16::from(b[1] & 0x0F) << 8);
+            let second = u16::from(b[1] >> 4) | (u16::from(b[2]) << 4);
+            first < Q && second < Q
+        })
+}
+
 /// SHA-256 over `parts`, which all have a fixed length or come last.
 fn hash(parts: &[&[u8]]) -> [u8; HASH_LEN] {
     let mut context = digest::Context::new(&digest::SHA256);
@@ -434,6 +447,7 @@ impl Responder {
         let ek = &m1[1 + X25519_LEN..1 + X25519_LEN + EK_LEN];
         let mut commitment = [0; HASH_LEN];
         commitment.copy_from_slice(&m1[M1_LEN - HASH_LEN..]);
+        ensure!(is_ml_kem_768_key(ek), "bad key in the pairing message");
 
         let (x25519_key, e_r) = ephemeral()?;
         let x25519_secret = x25519(x25519_key, e_i)?;
@@ -699,6 +713,26 @@ mod tests {
         let (m4, at_responder) = responder.on_m3(&m3).unwrap();
         assert_eq!(initiator.on_m4(&m4).unwrap().name, "Olax");
         assert_eq!(at_responder.name, "Ala");
+    }
+
+    #[test]
+    fn ml_kem_keys_get_the_fips_203_check() {
+        let kem = DecapsulationKey::generate(&ML_KEM_768).unwrap();
+        let ek = kem.encapsulation_key().unwrap().key_bytes().unwrap();
+        assert!(is_ml_kem_768_key(ek.as_ref()));
+        // Coefficients of 4095, at or above q: the library alone takes it.
+        assert!(EncapsulationKey::new(&ML_KEM_768, &[0xFF; EK_LEN]).is_ok());
+        assert!(!is_ml_kem_768_key(&[0xFF; EK_LEN]));
+        // Exactly q in one coefficient.
+        let mut bad = ek.as_ref().to_vec();
+        bad[0] = 0x01;
+        bad[1] = (bad[1] & 0xF0) | 0x0D;
+        assert!(!is_ml_kem_768_key(&bad));
+
+        let (a, b) = (identity(), identity());
+        let (_initiator, mut m1) = Initiator::start(&a, "").unwrap();
+        m1[1 + X25519_LEN..1 + X25519_LEN + EK_LEN - 32].fill(0xFF);
+        assert!(Responder::new(&b, "").on_m1(&m1).is_err());
     }
 
     #[test]

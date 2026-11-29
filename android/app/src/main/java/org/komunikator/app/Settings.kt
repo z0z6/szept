@@ -241,6 +241,7 @@ fun SettingsDialog(
                 }
 
                 SoundSettings(appearance, onPreviewSound)
+                NfcSettings(appearance)
 
                 Text(t("Twoje ustawienia"), style = MaterialTheme.typography.titleSmall)
                 Text(
@@ -309,6 +310,37 @@ private fun LanguageChoice(appearance: Appearance) {
             }
         }
     }
+}
+
+/** NFC pairing: compare the code first, or save the contact on the tap. */
+@Composable
+private fun NfcSettings(appearance: Appearance) {
+    val context = LocalContext.current
+    val hasNfc = remember { context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_NFC) }
+    if (!hasNfc) return
+    Text(t("Parowanie przez NFC"), style = MaterialTheme.typography.titleSmall)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = appearance.nfcConfirm,
+                onValueChange = appearance::chooseNfcConfirm,
+                role = Role.Checkbox,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = appearance.nfcConfirm, onCheckedChange = null)
+        Text(t("Potwierdzaj kodem przed dodaniem kontaktu"), modifier = Modifier.padding(start = 8.dp))
+    }
+    Text(
+        if (appearance.nfcConfirm) {
+            t("Po przyłożeniu oba telefony pokazują ten sam kod i kontakt zapisuje się dopiero, gdy go potwierdzisz. To chroni przed kimś, kto wtrąciłby się w połączenie specjalnym sprzętem.")
+        } else {
+            t("Kontakt zapisuje się od razu po przyłożeniu, bez porównywania kodu. Połączenie nadal jest szyfrowane i obie strony dowodzą swojego identyfikatora, ale każdy telefon przyłożony do Twojego przy otwartym oknie parowania zostanie dodany.")
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** The notification sound, previews in notifications and sounds in the app. */

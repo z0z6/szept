@@ -14,7 +14,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import java.io.IOException
+import java.security.SecureRandom
 import java.util.Random
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
@@ -33,13 +35,15 @@ import uniffi.komunikator_ffi.PairedPeer
  * contactless card ([PairingApduService]) while the other reads it. Nobody
  * has to choose: while the pairing window is open, each phone switches
  * between reading and answering at random moments, so two phones held
- * together meet in opposite roles within a second.
+ * together meet in opposite roles within a second. Reading spells are kept
+ * shorter than answering ones: two readers never meet, while two phones that
+ * both answer still find each other through Android's own polling.
  *
  * This file only moves bytes. The keys, the checks and the state of the
  * exchange live in the Rust core (crates/core/src/pairing), which never hands
  * the identity key to Kotlin. A phone answers taps only while its pairing
  * window is open on an unlocked screen; at any other time the card service
- * refuses every command.
+ * answers like a phone without Szept.
  */
 object NfcPairing {
     enum class Phase { CLOSED, NO_NFC, NFC_OFF, WAITING, STOPPED, PAIRED }
@@ -66,17 +70,20 @@ object NfcPairing {
         NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK or NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS
 
     /**
-     * Taps read per opened window, like MAX_EXCHANGES for the card side in
-     * crates/core/src/pairing/apdu.rs. Someone in the middle who keeps
-     * restarting the exchange, hoping the codes match by chance, gets only
-     * this many one-in-a-million tries.
+     * Real attempts per opened window, like MAX_EXCHANGES for the card side in
+     * crates/core/src/pairing/apdu.rs. Only a phone that answers as Szept
+     * counts; a bank card in the phone case or any other tag does not.
      */
     private const val MAX_TAPS = 5
+
+    /** Marks the foreground dispatch's own intents; see [onTagIntent]. */
+    private const val EXTRA_TOKEN = "org.komunikator.app.NFC_TOKEN"
 
     private val main = Handler(Looper.getMainLooper())
 
     /** Only for the timing of the role switches; nothing secret comes from it. */
     private val timing = Random()
+    private val secure = SecureRandom()
 
     /** The pairing window is open. */
     @Volatile private var wanted = false
@@ -85,14 +92,35 @@ object NfcPairing {
     @Volatile private var running = false
 
     private var activity: Activity? = null
+    private var adapter: NfcAdapter? = null
+    private var emulate = false
     @Volatile private var messenger: Messenger? = null
     @Volatile private var card: NfcCard? = null
     private val readerOn = AtomicBoolean(false)
+
+    /** Held while a tap is read or the role is being switched: never both. */
     private val reading = AtomicBoolean(false)
     @Volatile private var taps = 0
 
     /** A tag delivered while the activity was briefly paused for it. */
     private var pendingTag: Tag? = null
+
+    /**
+     * Unguessable, new for every opened window, carried only by the intents
+     * Android's foreground dispatch makes for Szept. Another app can send
+     * MainActivity an intent that looks like a tag (with a tag object of its
+     * own making), but not with this token.
+     */
+    private var token: String? = null
+
+    /** When the window opened, for its time limit; survives a recreated activity. */
+    private var openedAt = 0L
+
+    /** The fast mode saves a tap's contact once, however often the window is drawn. */
+    private var saveClaimed = false
+
+    /** How long the pairing window stays open without a tap. */
+    const val WINDOW_MS = 120_000L
 
     /** The pairing window opened. */
     fun open() {
@@ -104,6 +132,9 @@ object NfcPairing {
         }
         wanted = true
         taps = 0
+        saveClaimed = false
+        openedAt = SystemClock.elapsedRealtime()
+        token = ByteArray(16).also(secure::nextBytes).joinToString("") { "%02x".format(it) }
         _ui.value = Ui(Phase.WAITING)
         activity?.let(::begin)
     }
@@ -112,8 +143,20 @@ object NfcPairing {
     fun close() {
         wanted = false
         pendingTag = null
+        token = null
         end()
+        dropCard()
         _ui.value = Ui()
+    }
+
+    /** What is left of the window's time, counted from when it opened. */
+    fun remainingMs(): Long = (WINDOW_MS - (SystemClock.elapsedRealtime() - openedAt)).coerceAtLeast(0)
+
+    /** True the first time it is asked after a tap: the contact is saved once. */
+    fun claimSave(): Boolean {
+        if (saveClaimed) return false
+        saveClaimed = true
+        return true
     }
 
     fun resumed(activity: Activity) {
@@ -137,6 +180,9 @@ object NfcPairing {
         ) {
             return false
         }
+        // Not from our dispatch: dropped without a word.
+        val expected = token ?: return true
+        if (intent.getStringExtra(EXTRA_TOKEN) != expected) return true
         val tag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableExtra(NfcAdapter.EXTRA_TAG, Tag::class.java)
         } else {
@@ -166,9 +212,6 @@ object NfcPairing {
         thread(name = "szept-nfc") { readClaimed(tag) }
     }
 
-    private fun canEmulate(activity: Activity) =
-        activity.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION)
-
     private fun begin(activity: Activity) {
         if (running) return
         val adapter = NfcAdapter.getDefaultAdapter(activity)
@@ -181,16 +224,21 @@ object NfcPairing {
             return
         }
         val messenger = (activity.application as SzeptApp).messenger
-        val newCard = messenger.nfcCard()
-        if (newCard == null) {
+        // One card per opened window, so its limit of tries holds even when
+        // the activity pauses and resumes (Android 9 and older do it for
+        // every tag the foreground dispatch delivers).
+        val windowCard = card ?: messenger.nfcCard()
+        if (windowCard == null) {
             _ui.update { it.copy(phase = Phase.WAITING, note = t("Szept jeszcze się uruchamia. Spróbuj za chwilę.")) }
             return
         }
         this.messenger = messenger
-        card = newCard
+        this.adapter = adapter
+        emulate = activity.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION)
+        card = windowCard
         running = true
         _ui.update { it.copy(phase = Phase.WAITING, note = null) }
-        if (canEmulate(activity)) {
+        if (emulate) {
             // Should another app claim the same identifier, Szept still wins
             // while its window is in front.
             runCatching {
@@ -201,11 +249,15 @@ object NfcPairing {
         // Between reading spells Android polls for tags itself. The other
         // phone found that way comes to Szept instead of a system chooser.
         runCatching {
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-            val intent = Intent(activity, activity.javaClass).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or mutable
+            val intent = Intent(activity, activity.javaClass)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(EXTRA_TOKEN, token)
             adapter.enableForegroundDispatch(activity, PendingIntent.getActivity(activity, 0, intent, flags), null, null)
         }
-        main.post(toggle)
+        // Start at once, in a random role.
+        main.postDelayed(toggle, timing.nextInt(300).toLong())
         pendingTag?.let {
             pendingTag = null
             readInBackground(it)
@@ -215,14 +267,21 @@ object NfcPairing {
     private fun end() {
         val wasRunning = running
         running = false
-        card = null
         main.removeCallbacks(toggle)
         if (!wasRunning) return
         val activity = activity ?: return
-        val adapter = NfcAdapter.getDefaultAdapter(activity) ?: return
+        val adapter = adapter ?: return
         if (readerOn.getAndSet(false)) runCatching { adapter.disableReaderMode(activity) }
         runCatching { adapter.disableForegroundDispatch(activity) }
-        if (canEmulate(activity)) runCatching { CardEmulation.getInstance(adapter).unsetPreferredService(activity) }
+        if (emulate) runCatching { CardEmulation.getInstance(adapter).unsetPreferredService(activity) }
+    }
+
+    /** The card holds a copy of the identity key: let it go now, not at the next garbage collection. */
+    private fun dropCard() {
+        card?.let { old ->
+            card = null
+            runCatching { old.close() }
+        }
     }
 
     /** Switches between reading and answering, at random moments. */
@@ -230,23 +289,40 @@ object NfcPairing {
         override fun run() {
             if (!running) return
             val activity = activity ?: return
-            val adapter = NfcAdapter.getDefaultAdapter(activity) ?: return
-            when {
-                // A tap is under way: changing modes now would break it.
-                reading.get() -> Unit
-                card?.busy() == true -> setReader(activity, adapter, false)
-                // A phone that cannot answer like a card only reads.
-                !canEmulate(activity) -> setReader(activity, adapter, true)
-                else -> setReader(activity, adapter, !readerOn.get())
+            val adapter = adapter ?: return
+            if (!adapter.isEnabled) {
+                // Switched off from the quick settings while the window was open.
+                end()
+                _ui.update { it.copy(phase = Phase.NFC_OFF) }
+                return
             }
-            // Each switch restarts the NFC controller's search, so not too often.
-            main.postDelayed(this, 500L + timing.nextInt(700))
+            // A tap being read keeps whatever mode it came in.
+            if (reading.get()) {
+                main.postDelayed(this, 300)
+                return
+            }
+            val next = when {
+                card?.busy() == true -> false
+                // A phone that cannot answer like a card only reads.
+                !emulate -> true
+                else -> !readerOn.get()
+            }
+            switchReader(activity, adapter, next)
+            // Reading spells short, answering ones longer (see the class).
+            // Each switch restarts the NFC controller's search, so not faster.
+            val delay = if (readerOn.get()) 300L + timing.nextInt(400) else 500L + timing.nextInt(500)
+            main.postDelayed(this, delay)
         }
     }
 
-    private fun setReader(activity: Activity, adapter: NfcAdapter, on: Boolean) {
+    private fun switchReader(activity: Activity, adapter: NfcAdapter, on: Boolean) {
         if (readerOn.get() == on) return
-        runCatching {
+        // Switching reading off would break a tap being read right now, so it
+        // waits for the next tick; while it switches, a newly found tag is
+        // left for the next spell rather than started and cut off.
+        val guarded = !on
+        if (guarded && !reading.compareAndSet(false, true)) return
+        try {
             if (on) {
                 val extras = Bundle().apply { putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 250) }
                 adapter.enableReaderMode(activity, { tag -> read(tag) }, READER_FLAGS, extras)
@@ -254,6 +330,10 @@ object NfcPairing {
                 adapter.disableReaderMode(activity)
             }
             readerOn.set(on)
+        } catch (e: Exception) {
+            // The adapter went away (NFC switched off): the next tick tries again.
+        } finally {
+            if (guarded) reading.set(false)
         }
     }
 
@@ -272,20 +352,27 @@ object NfcPairing {
             return
         }
         try {
-            if (++taps > MAX_TAPS) {
-                main.post(::tooManyTaps)
-                return
-            }
             isoDep.connect()
             isoDep.timeout = 3000
             val reader = messenger.nfcReader(isoDep.maxTransceiveLength) ?: return
-            var command = reader.firstCommand()
-            while (running) {
-                when (val step = reader.onResponse(isoDep.transceive(command))) {
-                    is NfcStep.Send -> command = step.command
-                    is NfcStep.Paired -> {
-                        main.post { paired(step.peer) }
-                        return
+            reader.use { _ ->
+                var command = reader.firstCommand()
+                var counted = false
+                while (running) {
+                    val step = reader.onResponse(isoDep.transceive(command))
+                    if (!counted && reader.reachedPeer()) {
+                        counted = true
+                        if (++taps > MAX_TAPS) {
+                            main.post(::tooManyTaps)
+                            return
+                        }
+                    }
+                    when (step) {
+                        is NfcStep.Send -> command = step.command
+                        is NfcStep.Paired -> {
+                            main.post { paired(step.peer) }
+                            return
+                        }
                     }
                 }
             }
@@ -307,12 +394,14 @@ object NfcPairing {
     private fun tooManyTaps() {
         if (!running) return
         end()
+        dropCard()
         _ui.value = Ui(Phase.STOPPED, note = t("Za dużo prób. Zamknij to okno i otwórz je jeszcze raz."))
     }
 
     private fun paired(peer: PairedPeer) {
         if (!running) return
         end()
+        dropCard()
         _ui.value = Ui(Phase.PAIRED, peer = peer)
     }
 
@@ -321,7 +410,7 @@ object NfcPairing {
         "not in pairing mode" in message ->
             t("Na drugim telefonie otwórz Dodaj kontakt i wybierz Przyłóż telefon (NFC).")
         "no Szept pairing" in message ->
-            t("To nie jest telefon z otwartym parowaniem Szeptu.")
+            t("To nie był telefon z otwartym parowaniem Szeptu. Masz kartę zbliżeniową w etui? Wyjmij ją na chwilę.")
         "different version" in message ->
             t("Drugi telefon ma inną wersję Szeptu. Zaktualizujcie aplikację na obu.")
         "your own identifier" in message ->
@@ -337,14 +426,22 @@ object NfcPairing {
     // The card side, called by PairingApduService on the main thread.
 
     fun processApdu(apdu: ByteArray): ByteArray {
+        if (!running) return NOT_HERE
         val card = card ?: return NOT_HERE
         val response = card.process(apdu)
-        card.paired()?.let { peer -> main.post { paired(peer) } }
+        val peer = card.paired()
+        when {
+            peer != null -> main.post { paired(peer) }
+            card.exhausted() -> main.post(::tooManyTaps)
+        }
         return response
     }
 
     fun deactivated() {
-        card?.deactivated()
+        val card = card ?: return
+        card.deactivated()
+        // A reader that used up the tries without pairing: say so here too.
+        if (card.paired() == null && card.exhausted()) main.post(::tooManyTaps)
     }
 }
 

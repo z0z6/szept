@@ -99,9 +99,13 @@ Wiadomości i pliki przychodzą także w tle, przez Wi‑Fi i dane mobilne: na k
 
 Dwa telefony z włączonym NFC dodają się nawzajem jednym przyłożeniem:
 
-1. Na obu: „Dodaj kontakt” → „Przyłóż telefon (NFC)”.
-2. Przyłóż telefony plecami do siebie i przytrzymaj chwilę, aż pojawi się kod.
-3. Na obu ekranach jest sześciocyfrowy kod. Jeśli jest ten sam, każdy naciska „Kod się zgadza, dodaj” (nazwę kontaktu można zmienić). Jeśli kody się różnią, nie dodawaj: ktoś mógł się wtrącić.
+1. Na obu: przycisk „NFC” na górze listy kontaktów (albo „Dodaj kontakt” → „Przyłóż telefon (NFC)”).
+2. Przyłóż telefony plecami do siebie i przytrzymaj chwilę. Telefon krótko zawibruje, gdy się znajdą.
+3. Dalej zależy od ustawienia „Potwierdzaj kodem przed dodaniem kontaktu” (ustawienia → „Parowanie przez NFC”):
+    - **włączone (domyślnie):** na obu ekranach jest sześciocyfrowy kod. Jeśli jest ten sam, każdy naciska „Kod się zgadza, dodaj” (nazwę kontaktu można zmienić). Jeśli kody się różnią, nie dodawaj: ktoś mógł się wtrącić;
+    - **wyłączone:** kontakt zapisuje się od razu pod imieniem, które podał drugi telefon (pierwszym słowem, z numerem, gdy jest zajęte), a okno się zamyka. Całość trwa zwykle około sekundy.
+
+Okno, w którym nic się nie dzieje, zamyka się samo po 2 minutach.
 
 Android nie ma już NFC między telefonami (Android Beam zniknął), więc jeden telefon udaje kartę zbliżeniową (host card emulation), a drugi ją czyta. Nikt nie musi wybierać, kto jest kim: przy otwartym oknie parowania każdy telefon zmienia rolę w losowych chwilach i przyłożone telefony trafiają na przeciwne role w ułamku sekundy. Telefon bez emulacji kart tylko czyta, więc z drugim telefonem z pełnym NFC nadal się sparuje.
 
@@ -109,8 +113,9 @@ Jak to jest zabezpieczone (`crates/core/src/pairing`):
 
 - **Szyfrowanie.** Telefony uzgadniają świeże klucze tą samą hybrydą co połączenia Szeptu: X25519 razem z ML-KEM-768 (FIPS 203), przez HKDF-SHA256 solone skrótem całej rozmowy. Identyfikatory i imiona idą tylko zaszyfrowane ChaCha20-Poly1305, więc ktoś, kto tylko podsłuchuje z anteną, widzi wyłącznie jednorazowe klucze, a nagranie przyłożenia pozostaje tajne nawet dla przyszłego komputera kwantowego. Telefon przyłożony do Twojego przy otwartym oknie parowania (albo udający taki telefon czytnik) pozna jednak Twój identyfikator i imię: po to jest to okno.
 - **Obustronne uwierzytelnienie.** Każdy telefon podpisuje kluczem tożsamości Ed25519 skrót wymiany z jednorazowymi kluczami obu stron (czytający dodatkowo całość i identyfikator drugiego telefonu). Nikt nie poda cudzego identyfikatora, a nagrane wiadomości nie zadziałają w innej wymianie. Czwarta wiadomość potwierdza, że druga strona przyjęła parowanie.
-- **Kod do porównania.** Przed tym, kto stanąłby pośrodku z własnym sprzętem i prowadził osobną wymianę z każdym telefonem, chroni kod liczony ze wszystkich przesłanych danych. Czytający telefon zobowiązuje się do swojej ostatniej losowej wartości (wysyła jej skrót), zanim zobaczy odpowiedź, więc atakujący nie może szukać kluczy, przy których kody się zgodzą: trafia raz na milion na próbę. Jedno otwarcie okna przyjmuje najwyżej 5 prób w każdej roli, więc wymuszanie kolejnych wymian też niewiele daje. Kontakt zapisuje się dopiero po potwierdzeniu kodu.
-- **Wąskie okno.** Telefon odpowiada na przyłożenie tylko przy otwartym oknie parowania, na odblokowanym ekranie i z Szeptem na pierwszym planie; w każdej innej chwili usługa NFC odpowiada dokładnie tak, jak Android, gdy żadna aplikacja nie zna tego identyfikatora, więc obcy czytnik nie pozna nawet, że masz Szept. Jedna wymiana trwa najwyżej 10 sekund i 64 polecenia (po obu stronach), nieudana kończy się na dobre (kolejne przyłożenie zaczyna od nowa z nowymi kluczami), a po udanej telefon nie odpowiada już nikomu.
+- **Kod do porównania.** Przed tym, kto stanąłby pośrodku z własnym sprzętem i prowadził osobną wymianę z każdym telefonem, chroni kod liczony ze wszystkich przesłanych danych. Czytający telefon zobowiązuje się do swojej ostatniej losowej wartości (wysyła jej skrót), zanim zobaczy odpowiedź, więc atakujący nie może szukać kluczy, przy których kody się zgodzą: trafia raz na milion na parę wymian. Jedno otwarcie okna przyjmuje najwyżej 5 prób w każdej roli (liczą się tylko telefony, które odpowiedziały jak Szept), więc atakujący, który zestawia kolejne wymiany, ma najwyżej 25 par, czyli szansę około 1 : 40 000 na jedno otwarcie okna po obu stronach. Kontakt zapisuje się dopiero po potwierdzeniu kodu. Gdy potwierdzanie kodem jest wyłączone, ta ochrona nie działa: szyfrowanie i podpisy zostają, ale ktoś ze specjalnym sprzętem, który przekazuje przyłożenie między telefonami, mógłby wtrącić się w połączenie.
+- **Wąskie okno.** Telefon odpowiada na przyłożenie tylko przy otwartym oknie parowania, na odblokowanym ekranie i z Szeptem na pierwszym planie; w każdej innej chwili usługa NFC odpowiada dokładnie tak, jak Android, gdy żadna aplikacja nie zna tego identyfikatora, więc obcy czytnik nie pozna nawet, że masz Szept. Okno zamyka się samo po 2 minutach. Jedna wymiana trwa najwyżej 10 sekund i 64 polecenia (po obu stronach), nieudana kończy się na dobre (kolejne przyłożenie zaczyna od nowa z nowymi kluczami), a po udanej telefon nie odpowiada już nikomu.
+- **Tylko prawdziwe przyłożenia.** Inna aplikacja na telefonie może wysłać Szeptowi intencję udającą tag NFC. Szept przyjmuje tylko intencje z losowym znacznikiem, nowym przy każdym otwarciu okna, który zna wyłącznie system NFC. Karta płatnicza w etui czy inny tag nie zużywa prób, a klucz ML-KEM drugiego telefonu przechodzi kontrolę z FIPS 203.
 - **Twarde granice.** Każda wiadomość ma stałą albo ograniczoną długość, kawałki muszą przyjść po kolei, a uszkodzone lub obce polecenia kończą wymianę. Sekrety wymiany są czyszczone z pamięci. Kotlin tylko przenosi bajty: klucz tożsamości nie wychodzi z Rusta.
 
 Testy w `crates/core/src/pairing` sprawdzają m.in. podmianę dowolnego bajtu, powtórzenie nagranych wiadomości, parowanie z samym sobą, zalewanie danymi i atak pośrodku, który kończy się różnymi kodami.
@@ -118,7 +123,8 @@ Testy w `crates/core/src/pairing` sprawdzają m.in. podmianę dowolnego bajtu, p
 Ograniczenia:
 
 - Kod chroni przed kimś pośrodku, ale nie przed tym, że sam przyłożysz telefon do niewłaściwej osoby. Imię w oknie to tylko to, co podał drugi telefon (znaki, które odwracają albo ukrywają tekst, są z niego usuwane), więc nie dowodzi, kim ktoś jest.
-- Telefon w roli karty uznaje parowanie po trzeciej wiadomości, czytający po czwartej. Jeśli telefony rozsuną się dokładnie wtedy, kod pokaże się tylko na jednym z nich. Wtedy nie potwierdzaj, zamknij okno i spróbujcie jeszcze raz.
+- Telefon w roli karty uznaje parowanie po trzeciej wiadomości, czytający po czwartej. Jeśli telefony rozsuną się dokładnie wtedy, parowanie uda się tylko na jednym z nich. Otwórzcie okno na obu jeszcze raz i przyłóżcie telefony: telefon, który już ma kontakt, tylko to potwierdzi, a drugi go doda.
+- Bez potwierdzania kodem każdy telefon przyłożony do Twojego przy otwartym oknie zostanie dodany do kontaktów. Okno otwieraj tylko wtedy, gdy chcesz kogoś dodać.
 - Na komputerze i w kliencie terminalowym nie ma NFC; tam kontakty dodaje się jak dotąd.
 
 ## Android

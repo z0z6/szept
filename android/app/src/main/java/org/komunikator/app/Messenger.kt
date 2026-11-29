@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import uniffi.komunikator_ffi.App
 import uniffi.komunikator_ffi.ArchivedConversation
 import uniffi.komunikator_ffi.ArchivedMessage
@@ -436,14 +437,21 @@ class Messenger(private val application: Application) : EventListener {
     /** The name under which `id` is already saved, if it is. */
     fun aliasOf(id: String): String? = core?.aliasOf(id)
 
-    /** Saves a contact both people confirmed after touching their phones. */
-    fun addPairedContact(alias: String, id: String) = withCore { app ->
-        app.addContact(alias, id)
-        _state.update {
-            it.copy(
-                contacts = app.contacts(),
-                info = t("Dodano kontakt {alias}. Gdy druga osoba też potwierdzi kod, możecie pisać.", "alias" to alias),
-            )
+    /**
+     * Saves a contact made by touching phones. `done` runs on the main thread
+     * with the alias it was saved under, or null when saving failed.
+     */
+    fun addPairedContact(alias: String, id: String, done: (String?) -> Unit) {
+        val app = core ?: return done(null)
+        scope.launch {
+            val saved = try {
+                app.addContact(alias, id)
+                _state.update { it.copy(contacts = app.contacts()) }
+                alias
+            } catch (e: Exception) {
+                null
+            }
+            withContext(Dispatchers.Main) { done(saved) }
         }
     }
 

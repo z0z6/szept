@@ -75,6 +75,12 @@ impl NfcReader {
             },
         })
     }
+
+    /// The other side answered as a Szept phone with its pairing window open.
+    /// A bank card or any other tag never does: only real attempts count.
+    pub fn reached_peer(&self) -> bool {
+        self.reader.lock().unwrap().reached_peer()
+    }
 }
 
 /// The phone that answers like a contactless card, while the pairing screen
@@ -102,6 +108,11 @@ impl NfcCard {
     /// The other phone, once a tap completed.
     pub fn paired(&self) -> Option<PairedPeer> {
         self.card.lock().unwrap().paired().map(PairedPeer::from)
+    }
+
+    /// Every try this window allows was used without a pairing.
+    pub fn exhausted(&self) -> bool {
+        self.card.lock().unwrap().exhausted()
     }
 
     /// A tap is under way right now.

@@ -210,6 +210,19 @@ class Appearance(context: Context) {
         prefs.edit().putBoolean(KEY_SOUNDS, on).apply()
     }
 
+    /**
+     * NFC pairing waits until both people compared the code on their screens.
+     * Off: a tap saves the contact at once, which is faster but leaves out the
+     * check against someone who relays the tap with special equipment.
+     */
+    var nfcConfirm: Boolean by mutableStateOf(prefs.getBoolean(KEY_NFC_CONFIRM, true))
+        private set
+
+    fun chooseNfcConfirm(on: Boolean) {
+        nfcConfirm = on
+        prefs.edit().putBoolean(KEY_NFC_CONFIRM, on).apply()
+    }
+
     private fun isSound(id: String): Boolean = id == "none" || SOUND_CHOICES.any { it.id == id }
 
     /** The preferences as archives and settings files carry them, the same on every platform. */
@@ -221,6 +234,7 @@ class Appearance(context: Context) {
         "sound" to sound,
         "notify_preview" to if (notifyPreview) "on" else "off",
         "language" to language,
+        "nfc_confirm_code" to if (nfcConfirm) "on" else "off",
     )
 
     /** Applies preferences from an archive or a settings file. Returns how many were known. */
@@ -248,6 +262,10 @@ class Appearance(context: Context) {
         }
         preferences["notify_preview"]?.takeIf { it == "on" || it == "off" }?.let {
             choosePreview(it == "on")
+            applied++
+        }
+        preferences["nfc_confirm_code"]?.takeIf { it == "on" || it == "off" }?.let {
+            chooseNfcConfirm(it == "on")
             applied++
         }
         preferences["language"]?.takeIf { it == "system" || LANGUAGES.any { known -> known.code == it } }?.let {
@@ -281,5 +299,6 @@ class Appearance(context: Context) {
         const val KEY_PREVIEW = "notify_preview"
         const val KEY_SOUNDS = "sounds"
         const val KEY_LANGUAGE = "language"
+        const val KEY_NFC_CONFIRM = "nfc_confirm_code"
     }
 }

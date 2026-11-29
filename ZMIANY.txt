@@ -1,4 +1,5 @@
-Pliki do podmiany w repo z0z6/szept: parowanie dwóch telefonów przez NFC (Android).
+Pliki do podmiany w repo z0z6/szept: parowanie dwóch telefonów przez NFC (Android),
+z szybkim trybem bez potwierdzania kodem (ustawienia → „Parowanie przez NFC”) i poprawkami z audytu.
 Rozpakuj w katalogu głównym repo, nadpisując istniejące. Żaden plik nie jest usuwany.
 Opis działania i zabezpieczeń: README.md, sekcja „Parowanie przez NFC (Android)”.
 
@@ -16,6 +17,8 @@ Opis działania i zabezpieczeń: README.md, sekcja „Parowanie przez NFC (Andro
 [ZMIENIONY] android/app/src/main/AndroidManifest.xml
 [ZMIENIONY] android/app/src/main/java/org/komunikator/app/MainActivity.kt
 [ZMIENIONY] android/app/src/main/java/org/komunikator/app/Messenger.kt
+[ZMIENIONY] android/app/src/main/java/org/komunikator/app/Settings.kt
+[ZMIENIONY] android/app/src/main/java/org/komunikator/app/Themes.kt
 [ZMIENIONY] android/app/src/main/res/raw/i18n_ar.json
 [ZMIENIONY] android/app/src/main/res/raw/i18n_de.json
 [ZMIENIONY] android/app/src/main/res/raw/i18n_en.json

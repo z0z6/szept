@@ -329,6 +329,8 @@ private fun ContactsScreen(
 ) {
     var adding by remember { mutableStateOf(false) }
     var pairing by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val hasNfc = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC) }
     var removing by remember { mutableStateOf<Contact?>(null) }
     var rekeying by remember { mutableStateOf<Contact?>(null) }
     var menuFor by remember { mutableStateOf<String?>(null) }
@@ -358,6 +360,13 @@ private fun ContactsScreen(
             TopAppBar(
                 title = { Text("Szept") },
                 actions = {
+                    // One tap to the pairing window: the quickest way to add someone.
+                    if (hasNfc) {
+                        TextButton(
+                            onClick = { pairing = true },
+                            modifier = Modifier.semantics { contentDescription = t("Przyłóż telefon (NFC)") },
+                        ) { Text("NFC") }
+                    }
                     TextButton(onClick = { newGroup = true }) { Text(t("Nowa grupa")) }
                     IconButton(
                         onClick = { settings = true },
@@ -604,7 +613,7 @@ private fun ContactsScreen(
     }
 
     if (pairing) {
-        NfcPairingDialog(model = model, onDismiss = { pairing = false })
+        NfcPairingDialog(model = model, appearance = appearance, onDismiss = { pairing = false })
     }
 
     removing?.let { contact ->
