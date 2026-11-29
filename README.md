@@ -133,11 +133,12 @@ Aplikacja (`android/`, Kotlin i Jetpack Compose) korzysta z rdzenia w Ruście pr
 
 W tle działa usługa pierwszoplanowa typu „remote messaging” (przewidziana w Androidzie dla komunikatorów), widoczna jako ciche, stałe powiadomienie z przyciskiem „Wyłącz”. Zsunięcie aplikacji z listy ostatnich jej nie zatrzymuje. Szept nie korzysta z Google FCM, więc na telefonach, które agresywnie oszczędzają baterię, warto pozwolić mu działać bez optymalizacji (aplikacja sama o to zapyta). Utrzymywanie połączenia zużywa trochę baterii.
 
-Ograniczenia tej wersji:
+Podpis APK:
 
-- APK jest podpisany kluczem debug, innym przy każdym buildzie w CI, więc przed instalacją nowszej wersji trzeba odinstalować starą (razem z tożsamością i kontaktami).
+- Wydania (`szept-android.apk`) podpisuje stały klucz z sekretów GitHub Actions (`SZEPT_KEYSTORE_BASE64`, `SZEPT_KEYSTORE_PASSWORD`, `SZEPT_KEY_ALIAS`, `SZEPT_KEY_PASSWORD`), więc nowsza wersja instaluje się na starszą i zachowuje tożsamość, kontakty i portfel. Klucz utworzysz poleceniem `keytool -genkeypair -v -keystore szept.jks -alias szept -keyalg RSA -keysize 4096 -validity 10000` i nie trzymasz go w repozytorium. Tag `v*` bez tych sekretów kończy się błędem.
+- Zwykłe buildy bez sekretów dają `szept-android-debug.apk`: podpisany kluczem debug, innym przy każdym buildzie, tylko do testów. Przejście z wersji debug na wydanie wymaga jednorazowego odinstalowania (razem z tożsamością, kontaktami i portfelem – zapisz wcześniej seed portfela).
 
-Build lokalny: `bash scripts/build-android.sh` (wymaga Android SDK i NDK, JDK 17 lub 21 oraz `cargo install cargo-ndk`). APK trafia do `android/app/build/outputs/apk/debug/`. Architektury: arm64-v8a (telefony) i x86_64 (emulator).
+Build lokalny: `bash scripts/build-android.sh` (wymaga Android SDK i NDK, JDK 17 lub 21 oraz `cargo install cargo-ndk`). APK trafia do `android/app/build/outputs/apk/debug/` albo, z ustawionym `SZEPT_KEYSTORE_FILE` i pozostałymi zmiennymi `SZEPT_KEY*`, do `android/app/build/outputs/apk/release/`. Architektury: arm64-v8a (telefony) i x86_64 (emulator).
 
 ## Linux, Windows i macOS
 
