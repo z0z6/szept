@@ -9,6 +9,7 @@ pub mod files;
 pub mod groups;
 pub mod identity;
 pub mod node;
+pub mod pairing;
 pub mod protocol;
 
 pub use contacts::Contacts;

@@ -87,13 +87,39 @@ Teksty są w kodzie po polsku, w `t("…")`, i to polski tekst jest kluczem tłu
 ## Wspólne dla aplikacji okienkowych
 
 - Każdy ma swój kod QR z identyfikatorem (`szept:<identyfikator>`). Kontakt dodaje się, skanując kod drugiej osoby aparatem lub kamerą internetową, wczytując obraz z kodem (na komputerze) albo wklejając identyfikator.
-- Dodanie działa w jedną stronę: druga osoba też musi dodać Ciebie, bo Szept przyjmuje połączenia tylko od zapisanych kontaktów.
+- Dodanie działa w jedną stronę: druga osoba też musi dodać Ciebie, bo Szept przyjmuje połączenia tylko od zapisanych kontaktów. Wyjątek to parowanie przez NFC na Androidzie, które dodaje oboje naraz (patrz niżej).
 - Każdy kontakt ma osobną rozmowę. Twoje wiadomości mają status: w kolejce, wysłano (✓) i dostarczono (✓✓).
 - Nowa wiadomość w rozmowie, której nie masz przed oczami, daje powiadomienie systemowe i licznik nieprzeczytanych. Powiadomienie pokazuje nadawcę z jego zdjęciem i początek wiadomości (w grupie: kto napisał). Podgląd treści można wyłączyć w ustawieniach („Dźwięk i powiadomienia”); na Androidzie zablokowany ekran i tak pokazuje tylko „Nowa wiadomość”, a treść widać po odblokowaniu, w stylu rozmowy z kilkoma ostatnimi wiadomościami.
 - **Dźwięki.** Dziesięć własnych dźwięków nowej wiadomości do wyboru (Bąbelek, Psst!, Kropelka, Ćwierk, Kalimba, Kum-kum, Boing!, Monetka, Pyk, Dzyń) albo cisza, z odsłuchem w ustawieniach. Do tego „fiu” przy wysłaniu i „kaching” przy płatności Nano. Wszystkie powstają z matematyki w jednym skrypcie, `tools/sounds.py`, bez nagrań i bez zależności: po zmianie uruchom `python3 tools/sounds.py`, a pliki WAV trafią do obu aplikacji. Na komputerze dźwięk gra Szept, a powiadomienie systemowe jest ciche; na Androidzie dźwięk należy do kanału powiadomień (zmiana dźwięku tworzy nowy kanał).
 - Emoji to zwykłe znaki Unicode rysowane systemową czcionką.
 
 Wiadomości i pliki przychodzą także w tle, przez Wi‑Fi i dane mobilne: na komputerze, dopóki okno Szeptu jest otwarte (choćby zminimalizowane), na Androidzie, dopóki aplikacja nie zostanie wyłączona przyciskiem „Wyłącz” w jej powiadomieniu albo zatrzymana w ustawieniach systemu. Po zmianie sieci Szept od razu łączy się ponownie. Historia rozmów żyje w pamięci do zamknięcia aplikacji.
+
+## Parowanie przez NFC (Android)
+
+Dwa telefony z włączonym NFC dodają się nawzajem jednym przyłożeniem:
+
+1. Na obu: „Dodaj kontakt” → „Przyłóż telefon (NFC)”.
+2. Przyłóż telefony plecami do siebie i przytrzymaj chwilę, aż pojawi się kod.
+3. Na obu ekranach jest sześciocyfrowy kod. Jeśli jest ten sam, każdy naciska „Kod się zgadza, dodaj” (nazwę kontaktu można zmienić). Jeśli kody się różnią, nie dodawaj: ktoś mógł się wtrącić.
+
+Android nie ma już NFC między telefonami (Android Beam zniknął), więc jeden telefon udaje kartę zbliżeniową (host card emulation), a drugi ją czyta. Nikt nie musi wybierać, kto jest kim: przy otwartym oknie parowania każdy telefon zmienia rolę w losowych chwilach i przyłożone telefony trafiają na przeciwne role w ułamku sekundy. Telefon bez emulacji kart tylko czyta, więc z drugim telefonem z pełnym NFC nadal się sparuje.
+
+Jak to jest zabezpieczone (`crates/core/src/pairing`):
+
+- **Szyfrowanie.** Telefony uzgadniają świeże klucze tą samą hybrydą co połączenia Szeptu: X25519 razem z ML-KEM-768 (FIPS 203), przez HKDF-SHA256 solone skrótem całej rozmowy. Identyfikatory i imiona idą tylko zaszyfrowane ChaCha20-Poly1305, więc ktoś, kto tylko podsłuchuje z anteną, widzi wyłącznie jednorazowe klucze, a nagranie przyłożenia pozostaje tajne nawet dla przyszłego komputera kwantowego. Telefon przyłożony do Twojego przy otwartym oknie parowania (albo udający taki telefon czytnik) pozna jednak Twój identyfikator i imię: po to jest to okno.
+- **Obustronne uwierzytelnienie.** Każdy telefon podpisuje kluczem tożsamości Ed25519 skrót wymiany z jednorazowymi kluczami obu stron (czytający dodatkowo całość i identyfikator drugiego telefonu). Nikt nie poda cudzego identyfikatora, a nagrane wiadomości nie zadziałają w innej wymianie. Czwarta wiadomość potwierdza, że druga strona przyjęła parowanie.
+- **Kod do porównania.** Przed tym, kto stanąłby pośrodku z własnym sprzętem i prowadził osobną wymianę z każdym telefonem, chroni kod liczony ze wszystkich przesłanych danych. Czytający telefon zobowiązuje się do swojej ostatniej losowej wartości (wysyła jej skrót), zanim zobaczy odpowiedź, więc atakujący nie może szukać kluczy, przy których kody się zgodzą: trafia raz na milion na próbę. Jedno otwarcie okna przyjmuje najwyżej 5 prób w każdej roli, więc wymuszanie kolejnych wymian też niewiele daje. Kontakt zapisuje się dopiero po potwierdzeniu kodu.
+- **Wąskie okno.** Telefon odpowiada na przyłożenie tylko przy otwartym oknie parowania, na odblokowanym ekranie i z Szeptem na pierwszym planie; w każdej innej chwili usługa NFC odpowiada dokładnie tak, jak Android, gdy żadna aplikacja nie zna tego identyfikatora, więc obcy czytnik nie pozna nawet, że masz Szept. Jedna wymiana trwa najwyżej 10 sekund i 64 polecenia (po obu stronach), nieudana kończy się na dobre (kolejne przyłożenie zaczyna od nowa z nowymi kluczami), a po udanej telefon nie odpowiada już nikomu.
+- **Twarde granice.** Każda wiadomość ma stałą albo ograniczoną długość, kawałki muszą przyjść po kolei, a uszkodzone lub obce polecenia kończą wymianę. Sekrety wymiany są czyszczone z pamięci. Kotlin tylko przenosi bajty: klucz tożsamości nie wychodzi z Rusta.
+
+Testy w `crates/core/src/pairing` sprawdzają m.in. podmianę dowolnego bajtu, powtórzenie nagranych wiadomości, parowanie z samym sobą, zalewanie danymi i atak pośrodku, który kończy się różnymi kodami.
+
+Ograniczenia:
+
+- Kod chroni przed kimś pośrodku, ale nie przed tym, że sam przyłożysz telefon do niewłaściwej osoby. Imię w oknie to tylko to, co podał drugi telefon (znaki, które odwracają albo ukrywają tekst, są z niego usuwane), więc nie dowodzi, kim ktoś jest.
+- Telefon w roli karty uznaje parowanie po trzeciej wiadomości, czytający po czwartej. Jeśli telefony rozsuną się dokładnie wtedy, kod pokaże się tylko na jednym z nich. Wtedy nie potwierdzaj, zamknij okno i spróbujcie jeszcze raz.
+- Na komputerze i w kliencie terminalowym nie ma NFC; tam kontakty dodaje się jak dotąd.
 
 ## Android
 
@@ -137,6 +163,7 @@ Co jest:
 - wymiana kluczy jest hybrydowa i odporna na komputery kwantowe: X25519MLKEM768, czyli X25519 połączone z ML-KEM-768 (NIST FIPS 203). Nagrany dziś ruch pozostaje tajny, dopóki nie zostaną złamane oba algorytmy. Dwa urządzenia z Szeptem zawsze uzgadniają hybrydę, a podpisane uzgadnianie TLS 1.3 nie pozwala atakującemu zepchnąć ich do samego X25519. Klasyczne grupy zostają tylko dla serwerów pomocniczych iroh i starszych wersji Szeptu. Test w `crates/core/src/crypto.rs` sprawdza to na prawdziwym połączeniu z węzłem, który przyjmuje wyłącznie hybrydę;
 - dane w połączeniu chroni AES-GCM albo ChaCha20-Poly1305, z nowymi kluczami dla każdego połączenia (forward secrecy);
 - połączenia przyjmowane są tylko od osób z listy kontaktów;
+- parowanie przez NFC jest szyfrowane hybrydą X25519 + ML-KEM-768, obie strony podpisują wymianę kluczem tożsamości, a kod do porównania wykrywa kogoś pośrodku (patrz „Parowanie przez NFC”);
 - pliki idą bezpośrednio między urządzeniami i są sprawdzane skrótem BLAKE3;
 - historia rozmów nie jest nigdzie zapisywana: znika po zamknięciu aplikacji;
 - limity rozmiaru ramek i wiadomości;
@@ -164,7 +191,7 @@ GitHub Actions (`.github/workflows/ci.yml`) przy każdym pushu sprawdza format, 
 ## Układ repozytorium
 
 ```
-crates/core     biblioteka: tożsamość, kontakty, protokół, sieć
+crates/core     biblioteka: tożsamość, kontakty, protokół, sieć, parowanie NFC
 crates/nano     portfel Nano: seed i 24 słowa, adresy, bloki, dowód pracy, RPC
 i18n            tłumaczenia: jeden plik JSON na język
 tools           źródła Szeptusiów, dźwięków i tłumaczeń (figures.py, sounds.py, i18n.py)

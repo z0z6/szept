@@ -161,7 +161,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // The other phone, found while pairing over NFC.
+        if (NfcPairing.onTagIntent(intent)) return
         openFrom(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        NfcPairing.resumed(this)
+    }
+
+    override fun onPause() {
+        // NFC modes must be switched off before the activity leaves the front.
+        NfcPairing.paused(this)
+        super.onPause()
     }
 
     override fun onStart() {
@@ -315,6 +328,7 @@ private fun ContactsScreen(
     parseId: (String) -> String?,
 ) {
     var adding by remember { mutableStateOf(false) }
+    var pairing by rememberSaveable { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Contact?>(null) }
     var rekeying by remember { mutableStateOf<Contact?>(null) }
     var menuFor by remember { mutableStateOf<String?>(null) }
@@ -578,11 +592,19 @@ private fun ContactsScreen(
         AddContactDialog(
             parseId = parseId,
             onDismiss = { adding = false },
+            onNfc = {
+                adding = false
+                pairing = true
+            },
             onConfirm = { alias, id ->
                 adding = false
                 onAdd(alias, id)
             },
         )
+    }
+
+    if (pairing) {
+        NfcPairingDialog(model = model, onDismiss = { pairing = false })
     }
 
     removing?.let { contact ->
@@ -795,9 +817,13 @@ internal fun QrImage(text: String, modifier: Modifier = Modifier) {
 private fun AddContactDialog(
     parseId: (String) -> String?,
     onDismiss: () -> Unit,
+    onNfc: () -> Unit,
     onConfirm: (String, String) -> Unit,
 ) {
     val context = LocalContext.current
+    val hasNfc = remember {
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC)
+    }
     var alias by rememberSaveable { mutableStateOf("") }
     var id by rememberSaveable { mutableStateOf("") }
     var note by rememberSaveable { mutableStateOf<String?>(null) }
@@ -833,6 +859,12 @@ private fun AddContactDialog(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(t("Skanuj kod QR")) }
+                }
+                if (hasNfc) {
+                    OutlinedButton(
+                        onClick = onNfc,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(t("Przyłóż telefon (NFC)")) }
                 }
                 note?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall)

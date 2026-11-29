@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown by Android in the list of NFC services. -->
+    <string name="nfc_pairing_service">Szept: parowanie telefonów przez NFC</string>
+</resources>

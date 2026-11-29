@@ -3044,6 +3044,7 @@ name = "komunikator-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
  "blake3",
  "iroh",
  "postcard",
@@ -3053,6 +3054,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
+ "zeroize",
 ]
 
 [[package]]

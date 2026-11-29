@@ -18,6 +18,10 @@
     <!-- The camera is only for scanning QR codes; phones without one can still install the app. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- NFC is only for pairing by touching phones; phones without it still install Szept. -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc.hce" android:required="false" />
 
     <!-- allowBackup is off so the identity key never lands in a cloud backup. -->
     <application
@@ -42,6 +46,22 @@
             android:name=".SzeptService"
             android:exported="false"
             android:foregroundServiceType="remoteMessaging" />
+        <!--
+          NFC pairing: answers another phone's reader like a contactless card.
+          Only the system may bind it (BIND_NFC_SERVICE), and it refuses every
+          command unless Szept's pairing window is open.
+        -->
+        <service
+            android:name=".PairingApduService"
+            android:exported="true"
+            android:permission="android.permission.BIND_NFC_SERVICE">
+            <intent-filter>
+                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.nfc.cardemulation.host_apdu_service"
+                android:resource="@xml/apduservice" />
+        </service>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

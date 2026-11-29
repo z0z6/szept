@@ -29,6 +29,8 @@ import uniffi.komunikator_ffi.Contact
 import uniffi.komunikator_ffi.EventListener
 import uniffi.komunikator_ffi.Group
 import uniffi.komunikator_ffi.Media
+import uniffi.komunikator_ffi.NfcCard
+import uniffi.komunikator_ffi.NfcReader
 import uniffi.komunikator_ffi.WalletStatus
 import uniffi.komunikator_ffi.fileKind
 import uniffi.komunikator_ffi.formatNanoAmount
@@ -420,6 +422,29 @@ class Messenger(private val application: Application) : EventListener {
     fun addContact(alias: String, id: String) = withCore { app ->
         app.addContact(alias, id)
         _state.update { it.copy(contacts = app.contacts()) }
+    }
+
+    /** One tap as the reading phone, or null while the core is not running. */
+    fun nfcReader(maxTransceive: Int): NfcReader? = core?.nfcReader(maxTransceive.coerceAtLeast(0).toUInt())
+
+    /** Lets this phone answer a tap like a contactless card. */
+    fun nfcCard(): NfcCard? = core?.nfcCard()
+
+    /** A free one-word name for a contact who calls themselves `name`. */
+    fun suggestAlias(name: String): String = core?.suggestAlias(name, t("kontakt")) ?: t("kontakt")
+
+    /** The name under which `id` is already saved, if it is. */
+    fun aliasOf(id: String): String? = core?.aliasOf(id)
+
+    /** Saves a contact both people confirmed after touching their phones. */
+    fun addPairedContact(alias: String, id: String) = withCore { app ->
+        app.addContact(alias, id)
+        _state.update {
+            it.copy(
+                contacts = app.contacts(),
+                info = t("Dodano kontakt {alias}. Gdy druga osoba też potwierdzi kod, możecie pisać.", "alias" to alias),
+            )
+        }
     }
 
     fun removeContact(contact: Contact) = withCore { app ->

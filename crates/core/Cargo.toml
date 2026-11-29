@@ -9,6 +9,9 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+# The primitives of NFC pairing (crates/core/src/pairing): the same library
+# rustls already uses, so nothing new is built.
+aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 blake3 = "1.8"
 iroh.workspace = true
 postcard.workspace = true
@@ -18,6 +21,8 @@ serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util"] }
 tracing.workspace = true
+# Wipes the secrets of a pairing from memory.
+zeroize = "1"
 
 [dev-dependencies]
 tokio = { workspace = true }

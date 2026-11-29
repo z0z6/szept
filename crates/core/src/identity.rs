@@ -68,6 +68,14 @@ impl Identity {
         self.secret.public()
     }
 
+    /// A throwaway identity that lives only in memory, for tests.
+    #[cfg(test)]
+    pub(crate) fn in_memory() -> Self {
+        Self {
+            secret: SecretKey::generate(),
+        }
+    }
+
     pub(crate) fn secret_key(&self) -> SecretKey {
         self.secret.clone()
     }

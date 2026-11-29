@@ -6,6 +6,7 @@
 
 mod archive;
 mod engine;
+mod pairing;
 mod passwords;
 mod wallet;
 
@@ -37,6 +38,7 @@ pub use crate::archive::{
     ArchivedConversation, ArchivedMessage, ArchivedReaction, ImportedArchive,
 };
 use crate::engine::{Command, Item};
+pub use crate::pairing::{NfcCard, NfcReader, NfcStep, PairedPeer};
 pub use crate::passwords::{
     PasswordStrength, min_password_len, password_strength, suggest_passphrase,
 };
@@ -824,6 +826,46 @@ impl App {
         }
         self.sync_allowed();
         Ok(old.to_string())
+    }
+
+    /// Starts one tap as the reading phone. `max_transceive` is what
+    /// Android's `IsoDep.getMaxTransceiveLength()` reports. Our display name
+    /// travels encrypted to the other phone.
+    pub fn nfc_reader(&self, max_transceive: u32) -> Result<Arc<NfcReader>> {
+        let (reader, first) = komunikator_core::pairing::Reader::start(
+            &self.identity,
+            &self.my_name(),
+            max_transceive as usize,
+        )?;
+        Ok(NfcReader::new(reader, first))
+    }
+
+    /// Lets this phone answer taps like a contactless card, until a tap
+    /// completes. Hand it to the card emulation service only while the
+    /// pairing screen is open.
+    pub fn nfc_card(&self) -> Arc<NfcCard> {
+        NfcCard::new(komunikator_core::pairing::Card::new(
+            &self.identity,
+            &self.my_name(),
+        ))
+    }
+
+    /// A free one-word alias for a new contact called `name`, or `fallback`
+    /// when the name is empty.
+    pub fn suggest_alias(&self, name: String, fallback: String) -> String {
+        let contacts = self.shared.contacts.lock().unwrap();
+        pairing::suggest_alias(&name, &fallback, |alias| contacts.get(alias).is_some())
+    }
+
+    /// The alias saved for `id`, if it is already a contact.
+    pub fn alias_of(&self, id: String) -> Option<String> {
+        let id = parse_id(&id).ok()?;
+        self.shared
+            .contacts
+            .lock()
+            .unwrap()
+            .alias_of(&id)
+            .map(str::to_owned)
     }
 
     /// Goes online and reports everything that happens to `listener`.

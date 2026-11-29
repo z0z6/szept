@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  NFC pairing: lets another phone read this one like a contactless card.
+  The service answers only while the pairing screen is open and the phone is
+  unlocked; at any other time it answers like a phone without Szept.
+  The identifier must match AID in crates/core/src/pairing/apdu.rs
+  (a test in crates/ffi/tests/pairing.rs checks it).
+-->
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/nfc_pairing_service"
+    android:requireDeviceUnlock="true">
+    <aid-group
+        android:category="other"
+        android:description="@string/nfc_pairing_service">
+        <aid-filter android:name="F0535A45505401" />
+    </aid-group>
+</host-apdu-service>
