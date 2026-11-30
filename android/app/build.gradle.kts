@@ -20,6 +20,30 @@ android {
         }
     }
 
+    // Release signing key: only from the environment (GitHub Actions secrets SZEPT_KEYSTORE_*),
+    // never from the repository. Without it scripts/build-android.sh builds a debug APK.
+    val keystorePath: String? = System.getenv("SZEPT_KEYSTORE_FILE")
+    signingConfigs {
+        if (!keystorePath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("SZEPT_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SZEPT_KEY_ALIAS")
+                keyPassword = System.getenv("SZEPT_KEY_PASSWORD")
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            if (!keystorePath.isNullOrBlank()) signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
     buildFeatures {
         compose = true
     }

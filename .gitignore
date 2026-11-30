@@ -1,0 +1,5 @@
+
+# Release signing keys – never in the repository
+*.jks
+*.keystore
+*.p12

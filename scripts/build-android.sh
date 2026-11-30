@@ -28,5 +28,12 @@ cargo ndk -t arm64-v8a -t x86_64 \
 
 echo "==> APK"
 cd android
-sh ./gradlew --no-daemon assembleDebug
-echo "Gotowe: android/app/build/outputs/apk/debug/app-debug.apk"
+# With a release key in the environment (SZEPT_KEYSTORE_FILE and friends) build a signed,
+# non-debuggable release APK; otherwise a debug APK for testing.
+if [ -n "${SZEPT_KEYSTORE_FILE:-}" ]; then
+    sh ./gradlew --no-daemon assembleRelease
+    echo "Gotowe: android/app/build/outputs/apk/release/app-release.apk"
+else
+    sh ./gradlew --no-daemon assembleDebug
+    echo "Gotowe: android/app/build/outputs/apk/debug/app-debug.apk"
+fi
