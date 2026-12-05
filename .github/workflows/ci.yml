@@ -5,6 +5,9 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  schedule:
+    # New advisories appear without any push: check once a day.
+    - cron: "41 5 * * *"
 
 # Jobs get a read-only token. Only the release job asks for more.
 permissions:
@@ -46,6 +49,22 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  deny:
+    # Known vulnerabilities (RustSec), yanked crates and dependency sources.
+    # Not a gate for releases: a fix must never wait for an unrelated advisory.
+    name: cargo-deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install || rustup show
+      - name: cargo-deny
+        run: |
+          cargo install cargo-deny --locked
+          cargo deny --locked check advisories bans sources
 
   build:
     name: Build (${{ matrix.name }})
@@ -145,6 +164,10 @@ jobs:
           mkdir dist
           if [ -n "${SZEPT_KEYSTORE_FILE:-}" ]; then
             cp android/app/build/outputs/apk/release/app-release.apk dist/szept-android.apk
+            # The signing certificate's fingerprint, so anyone can check a downloaded APK:
+            #   apksigner verify --print-certs szept-android.apk
+            APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+            "$APKSIGNER" verify --print-certs dist/szept-android.apk | tee dist/szept-android-cert.txt
           else
             cp android/app/build/outputs/apk/debug/app-debug.apk dist/szept-android-debug.apk
           fi
@@ -224,11 +247,19 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
+      # SLSA provenance: proves each file was built by this workflow from this
+      # commit. Check with `gh attestation verify <file> --repo z0z6/szept`.
+      - name: Atestacja pochodzenia (SLSA provenance)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "dist/szept-*"
       - name: Sumy kontrolne
         working-directory: dist
         run: sha256sum szept-* > SHA256SUMS
