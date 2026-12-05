@@ -3,19 +3,19 @@
 //! The public key is the user's address. There is no account, phone number or
 //! e-mail behind it.
 
-use std::{
-    fs,
-    io::Write,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use iroh::{EndpointId, SecretKey};
+use zeroize::Zeroizing;
+
+use crate::sealed;
 
 /// The secret key of this device.
 ///
-/// Milestone 1 keeps the key in a plain file readable only by the owner.
-/// Moving it into the operating system keystore is planned for milestone 2.
+/// The key file is sealed with the device key when the platform provides
+/// one (Android Keystore, see [`sealed`]); otherwise it is a plain file
+/// readable only by the owner.
 pub struct Identity {
     secret: SecretKey,
 }
@@ -26,33 +26,22 @@ impl Identity {
     /// Refuses to overwrite an existing file, because that would destroy the
     /// previous identity for good.
     pub fn create(path: &Path) -> Result<Self> {
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir)
-                .with_context(|| format!("cannot create directory {}", dir.display()))?;
-        }
         let secret = SecretKey::generate();
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options
-            .open(path)
+        let bytes = Zeroizing::new(secret.to_bytes());
+        sealed::write_secret(path, sealed::IDENTITY, bytes.as_slice(), true)
             .with_context(|| format!("cannot create identity file {}", path.display()))?;
-        file.write_all(&secret.to_bytes())?;
-        file.sync_all()?;
         Ok(Self { secret })
     }
 
     /// Loads the identity stored at `path`.
     pub fn load(path: &Path) -> Result<Self> {
-        let bytes = fs::read(path)
-            .with_context(|| format!("cannot read identity file {}", path.display()))?;
+        let bytes = sealed::read_secret(path, sealed::IDENTITY)
+            .with_context(|| format!("cannot read identity file {}", path.display()))?
+            .ok_or_else(|| anyhow!("cannot read identity file {}: not found", path.display()))?;
         let Ok(bytes) = <[u8; 32]>::try_from(bytes.as_slice()) else {
             bail!("identity file {} is damaged", path.display());
         };
+        let bytes = Zeroizing::new(bytes);
         Ok(Self {
             secret: SecretKey::from_bytes(&bytes),
         })
@@ -88,25 +77,8 @@ impl Identity {
     /// Replaces the identity at `path` with the secret key from an archive.
     /// The identity that was there is gone for good.
     pub fn restore(path: &Path, secret: [u8; 32]) -> Result<Self> {
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir)
-                .with_context(|| format!("cannot create directory {}", dir.display()))?;
-        }
-        let tmp = path.with_extension("key.tmp");
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options
-            .open(&tmp)
-            .with_context(|| format!("cannot write identity file {}", tmp.display()))?;
-        file.write_all(&secret)?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&tmp, path)
+        let secret = Zeroizing::new(secret);
+        sealed::write_secret(path, sealed::IDENTITY, secret.as_slice(), false)
             .with_context(|| format!("cannot write identity file {}", path.display()))?;
         Ok(Self {
             secret: SecretKey::from_bytes(&secret),
@@ -131,6 +103,18 @@ mod tests {
         let loaded = Identity::load(&path).unwrap();
         assert_eq!(created.id(), loaded.id());
         assert!(Identity::create(&path).is_err(), "must not overwrite");
-        fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn restore_replaces_the_identity() {
+        let dir = std::env::temp_dir().join(format!("komunikator-id-{}", rand::random::<u64>()));
+        let path = default_path(&dir);
+        let first = Identity::create(&path).unwrap();
+        let other = SecretKey::generate();
+        let restored = Identity::restore(&path, other.to_bytes()).unwrap();
+        assert_ne!(first.id(), restored.id());
+        assert_eq!(Identity::load(&path).unwrap().id(), other.public());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

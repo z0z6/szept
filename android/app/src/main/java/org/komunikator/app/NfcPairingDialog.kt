@@ -227,6 +227,7 @@ private fun ConfirmPairingDialog(model: Messenger, peer: PairedPeer, onDismiss: 
                     onDismiss()
                 },
                 enabled = oneWord && !taken,
+                modifier = Modifier.refuseObscuredTouches(),
             ) { Text(t("Kod się zgadza, dodaj")) }
         },
         dismissButton = {

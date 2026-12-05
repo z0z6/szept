@@ -174,12 +174,16 @@ Co jest:
 - pliki idą bezpośrednio między urządzeniami i są sprawdzane skrótem BLAKE3;
 - historia rozmów nie jest nigdzie zapisywana: znika po zamknięciu aplikacji;
 - limity rozmiaru ramek i wiadomości;
-- `unsafe` zabroniony w rdzeniu i kliencie terminalowym (most `crates/ffi` zawiera go tylko w kodzie generowanym przez UniFFI).
+- `unsafe` zabroniony w rdzeniu i kliencie terminalowym (most `crates/ffi` zawiera go tylko w kodzie generowanym przez UniFFI);
+- na Androidzie klucz tożsamości (`identity.key`) i seed portfela Nano (`wallet.seed`) są zaszyfrowane na dysku (ChaCha20-Poly1305, `crates/core/src/sealed.rs`) kluczem urządzenia, który leży wyłącznie opakowany kluczem AES-256 z Android Keystore (w StrongBox, gdy telefon go ma; `DeviceKey.kt`). Kopia plików aplikacji, np. z obrazu pamięci, nie otworzy się na innym telefonie. Pliki ze starszych wersji są szyfrowane przy pierwszym uruchomieniu, a jawna kopia jest najpierw nadpisywana zerami;
+- na Androidzie domyślnie zablokowane zrzuty i nagrywanie ekranu oraz podgląd w „ostatnich” (ustawienia → „Prywatność ekranu”), a przyciski „Kod się zgadza, dodaj” i „Wyślij … XNO” ignorują dotknięcia przez nakładki innych aplikacji;
+- wydania mają atestację pochodzenia SLSA (`gh attestation verify <plik> --repo z0z6/szept`), a obok APK leży odcisk certyfikatu podpisu (`szept-android-cert.txt`) do porównania z `apksigner verify --print-certs`;
+- CI codziennie sprawdza zależności (`cargo deny`: znane podatności RustSec, wycofane wersje, wyłącznie crates.io). Zgłaszanie podatności: `SECURITY.md`.
 
 Czego jeszcze nie ma:
 
 - Double Ratchet nad transportem (ochrona wiadomości czekających w kolejce i zapisanych);
-- szyfrowania danych na dysku: klucz leży w pliku `identity.key` (a seed portfela Nano w `wallet.seed`) z prawami tylko dla właściciela, a pobrane pliki leżą w zwykłym folderze. Przed kimś, kto dostanie Twój komputer lub telefon do ręki, chroni dziś tylko szyfrowanie całego dysku (LUKS, BitLocker, FileVault, szyfrowanie Androida) i blokada ekranu;
+- szyfrowania klucza na dysku w aplikacji okienkowej i kliencie terminalowym: tam `identity.key` i `wallet.seed` leżą jak dotąd z prawami tylko dla właściciela (magazyn kluczy systemu – Secret Service, Keychain, Credential Manager – to następny krok). Pobrane pliki leżą w zwykłym folderze na każdym systemie. Przed kimś, kto dostanie Twój komputer do ręki, chroni tam tylko szyfrowanie całego dysku (LUKS, BitLocker, FileVault) i blokada ekranu;
 - podpisów odpornych na komputery kwantowe: tożsamość to nadal Ed25519. To zagraża tylko podszywaniu się w przyszłości, nie poufności nagranego dziś ruchu;
 - ukrycia adresu IP przed kontaktami; publiczne serwery pomocnicze iroh widzą, kto z kim się łączy (tryb `--local` albo własny przekaźnik tego unika);
 - niezależnego audytu.

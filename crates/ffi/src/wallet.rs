@@ -10,14 +10,13 @@
 use std::{
     collections::BTreeMap,
     fs,
-    io::Write,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, bail};
-use komunikator_core::{EndpointId, MessageId, crypto};
+use komunikator_core::{EndpointId, MessageId, crypto, sealed};
 use komunikator_nano::{Account, Rpc, Seed, Wallet, format_xno, hex, rpc::DEFAULT_NODES};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
@@ -73,12 +72,14 @@ pub(crate) fn save_settings(data_dir: &Path, settings: &Settings) -> Result<()> 
     save_json(&settings_path(data_dir), settings)
 }
 
+/// Reads `wallet.seed`. It is sealed with the device key when the platform
+/// provides one (see `komunikator_core::sealed`).
 pub(crate) fn read_seed(data_dir: &Path) -> Result<Option<Seed>> {
     let path = seed_path(data_dir);
-    let bytes = match fs::read(&path) {
-        Ok(bytes) => zeroize::Zeroizing::new(bytes),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(err) => return Err(err).context("cannot read the wallet seed"),
+    let Some(bytes) =
+        sealed::read_secret(&path, sealed::NANO_SEED).context("cannot read the wallet seed")?
+    else {
+        return Ok(None);
     };
     let Ok(bytes) = <[u8; 32]>::try_from(bytes.as_slice()) else {
         bail!("the wallet seed file {} is damaged", path.display());
@@ -100,18 +101,7 @@ pub(crate) fn store_seed(data_dir: &Path, seed: &Seed) -> Result<bool> {
         _ => {}
     }
     fs::create_dir_all(data_dir).context("cannot create the data directory")?;
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options
-        .open(&path)
-        .with_context(|| format!("cannot create {}", path.display()))?;
-    file.write_all(seed.bytes())?;
-    file.sync_all()?;
+    sealed::write_secret(&path, sealed::NANO_SEED, seed.bytes(), true)?;
     Ok(true)
 }
 

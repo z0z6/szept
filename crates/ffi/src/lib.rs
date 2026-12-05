@@ -435,6 +435,23 @@ pub fn default_nano_nodes() -> Vec<String> {
         .collect()
 }
 
+/// Hands the core the 32-byte device key from the platform's hardware
+/// keystore (Android: `DeviceKey.kt`). Call it before [`App::new`]: the
+/// identity key and the Nano seed are then sealed with it on disk, and plain
+/// files from older versions are sealed on their first read.
+#[uniffi::export]
+pub fn set_device_key(key: Vec<u8>) -> Result<()> {
+    let key = zeroize::Zeroizing::new(key);
+    komunikator_core::sealed::set_device_key(Some(key.as_slice()))?;
+    Ok(())
+}
+
+/// Whether secrets on disk are sealed with a device key.
+#[uniffi::export]
+pub fn secrets_sealed() -> bool {
+    komunikator_core::sealed::has_device_key()
+}
+
 /// Receives events. Called on a background thread.
 #[uniffi::export(with_foreign)]
 pub trait EventListener: Send + Sync {

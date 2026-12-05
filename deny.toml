@@ -1,0 +1,24 @@
+# cargo-deny: `cargo deny check advisories bans sources` (job „cargo-deny” w CI).
+# https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+# Wycofane (yanked) wersje crate'ów nie wchodzą do builda.
+yanked = "deny"
+# Każdy wyjątek: identyfikator RUSTSEC i powód, dlaczego Szept nie jest podatny.
+ignore = []
+
+[bans]
+# Kilka wersji tego samego crate'a jest dziś nieuniknione (iroh, tauri).
+multiple-versions = "allow"
+wildcards = "warn"
+allow-wildcard-paths = true
+
+[sources]
+# Wyłącznie crates.io: żadnych zależności z obcych rejestrów ani prosto z Gita.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

@@ -223,6 +223,19 @@ class Appearance(context: Context) {
         prefs.edit().putBoolean(KEY_NFC_CONFIRM, on).apply()
     }
 
+    /**
+     * Screenshots, screen recording and the preview in recent apps are
+     * blocked (FLAG_SECURE). On by default: conversations stay off screen
+     * captures that other apps or a cloud backup could pick up.
+     */
+    var screenSecure: Boolean by mutableStateOf(prefs.getBoolean(KEY_SCREEN_SECURE, true))
+        private set
+
+    fun chooseScreenSecure(on: Boolean) {
+        screenSecure = on
+        prefs.edit().putBoolean(KEY_SCREEN_SECURE, on).apply()
+    }
+
     private fun isSound(id: String): Boolean = id == "none" || SOUND_CHOICES.any { it.id == id }
 
     /** The preferences as archives and settings files carry them, the same on every platform. */
@@ -235,6 +248,7 @@ class Appearance(context: Context) {
         "notify_preview" to if (notifyPreview) "on" else "off",
         "language" to language,
         "nfc_confirm_code" to if (nfcConfirm) "on" else "off",
+        "screen_secure" to if (screenSecure) "on" else "off",
     )
 
     /** Applies preferences from an archive or a settings file. Returns how many were known. */
@@ -266,6 +280,10 @@ class Appearance(context: Context) {
         }
         preferences["nfc_confirm_code"]?.takeIf { it == "on" || it == "off" }?.let {
             chooseNfcConfirm(it == "on")
+            applied++
+        }
+        preferences["screen_secure"]?.takeIf { it == "on" || it == "off" }?.let {
+            chooseScreenSecure(it == "on")
             applied++
         }
         preferences["language"]?.takeIf { it == "system" || LANGUAGES.any { known -> known.code == it } }?.let {
@@ -300,5 +318,6 @@ class Appearance(context: Context) {
         const val KEY_SOUNDS = "sounds"
         const val KEY_LANGUAGE = "language"
         const val KEY_NFC_CONFIRM = "nfc_confirm_code"
+        const val KEY_SCREEN_SECURE = "screen_secure"
     }
 }

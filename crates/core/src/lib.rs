@@ -11,6 +11,7 @@ pub mod identity;
 pub mod node;
 pub mod pairing;
 pub mod protocol;
+pub mod sealed;
 
 pub use contacts::Contacts;
 pub use groups::Groups;

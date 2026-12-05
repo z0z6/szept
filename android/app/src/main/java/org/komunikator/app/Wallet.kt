@@ -347,10 +347,13 @@ fun SendNanoDialog(
                         }
                     }) { Text(t("Dalej")) }
                 } else {
-                    Button(onClick = {
-                        submitted = true
-                        onSend(confirmed.first, confirmed.second)
-                    }) { Text(t("Wyślij {amount} XNO", "amount" to confirmed.second)) }
+                    Button(
+                        onClick = {
+                            submitted = true
+                            onSend(confirmed.first, confirmed.second)
+                        },
+                        modifier = Modifier.refuseObscuredTouches(),
+                    ) { Text(t("Wyślij {amount} XNO", "amount" to confirmed.second)) }
                 }
             }
         },

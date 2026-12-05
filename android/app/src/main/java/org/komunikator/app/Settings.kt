@@ -242,6 +242,7 @@ fun SettingsDialog(
 
                 SoundSettings(appearance, onPreviewSound)
                 NfcSettings(appearance)
+                ScreenSettings(appearance)
 
                 Text(t("Twoje ustawienia"), style = MaterialTheme.typography.titleSmall)
                 Text(
@@ -318,13 +319,38 @@ private fun NfcSettings(appearance: Appearance) {
     val context = LocalContext.current
     val hasNfc = remember { context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_NFC) }
     if (!hasNfc) return
+    // Turning the check off asks first: it removes the protection against
+    // someone who relays the tap with special equipment.
+    var askOff by remember { mutableStateOf(false) }
+    if (askOff) {
+        AlertDialog(
+            onDismissRequest = { askOff = false },
+            title = { Text(t("Wyłączyć potwierdzanie kodem?")) },
+            text = {
+                Text(t("Bez porównania kodu każdy telefon przyłożony do Twojego przy otwartym oknie parowania zostanie dodany do kontaktów, a ktoś ze specjalnym sprzętem mógłby wtrącić się w połączenie."))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    askOff = false
+                    appearance.chooseNfcConfirm(false)
+                }) { Text(t("Wyłącz potwierdzanie")) }
+            },
+            dismissButton = { TextButton(onClick = { askOff = false }) { Text(t("Anuluj")) } },
+        )
+    }
     Text(t("Parowanie przez NFC"), style = MaterialTheme.typography.titleSmall)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .toggleable(
                 value = appearance.nfcConfirm,
-                onValueChange = appearance::chooseNfcConfirm,
+                onValueChange = { on ->
+                    if (on) {
+                        appearance.chooseNfcConfirm(true)
+                    } else {
+                        askOff = true
+                    }
+                },
                 role = Role.Checkbox,
             ),
         verticalAlignment = Alignment.CenterVertically,
@@ -338,6 +364,30 @@ private fun NfcSettings(appearance: Appearance) {
         } else {
             t("Kontakt zapisuje się od razu po przyłożeniu, bez porównywania kodu. Połączenie nadal jest szyfrowane i obie strony dowodzą swojego identyfikatora, ale każdy telefon przyłożony do Twojego przy otwartym oknie parowania zostanie dodany.")
         },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** Screen privacy: no screenshots, recordings or preview in recent apps. */
+@Composable
+private fun ScreenSettings(appearance: Appearance) {
+    Text(t("Prywatność ekranu"), style = MaterialTheme.typography.titleSmall)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = appearance.screenSecure,
+                onValueChange = appearance::chooseScreenSecure,
+                role = Role.Checkbox,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = appearance.screenSecure, onCheckedChange = null)
+        Text(t("Blokuj zrzuty i nagrywanie ekranu"), modifier = Modifier.padding(start = 8.dp))
+    }
+    Text(
+        t("Szept nie pojawi się na zrzutach ekranu, w nagraniach ani w podglądzie ostatnich aplikacji. Wyłącz, jeśli chcesz robić zrzuty rozmów."),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

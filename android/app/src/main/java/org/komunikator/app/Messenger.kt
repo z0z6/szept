@@ -38,6 +38,7 @@ import uniffi.komunikator_ffi.formatNanoAmount
 import uniffi.komunikator_ffi.maxAvatarLen
 import uniffi.komunikator_ffi.maxMediaSize
 import uniffi.komunikator_ffi.normalizeId
+import uniffi.komunikator_ffi.setDeviceKey
 
 /** Where a message is on its way. */
 enum class Status {
@@ -231,6 +232,23 @@ class Messenger(private val application: Application) : EventListener {
 
     /** Creates and starts the core, and loads what the screens show. */
     private fun launchCore() {
+        // The identity key and the Nano seed are sealed on disk with a key
+        // wrapped by Android Keystore (DeviceKey.kt, crates/core/src/sealed.rs).
+        // A phone whose Keystore fails keeps working as before, with plain files;
+        // files already sealed still need the key, and the core says so.
+        val deviceKey = try {
+            DeviceKey.get(application)
+        } catch (e: Exception) {
+            android.util.Log.w("Szept", "Android Keystore unavailable, secrets stay unsealed", e)
+            null
+        }
+        if (deviceKey != null) {
+            try {
+                setDeviceKey(deviceKey)
+            } finally {
+                deviceKey.fill(0)
+            }
+        }
         val app = App(application.filesDir.absolutePath, false)
         app.start(this@Messenger)
         core = app
