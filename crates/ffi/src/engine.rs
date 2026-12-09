@@ -12,8 +12,8 @@ use std::{
 };
 
 use komunikator_core::{
-    EndpointAddr, EndpointId, Event, GroupId, GroupInfo, MessageId, Node, Outgoing, Post, Signal,
-    files, protocol::MAX_MEDIA_SIZE,
+    Alert, EndpointAddr, EndpointId, Event, GroupId, GroupInfo, MessageId, Node, Outgoing, Post,
+    Signal, files, protocol::MAX_MEDIA_SIZE,
 };
 use tokio::{
     sync::mpsc::{Receiver, UnboundedReceiver},
@@ -314,6 +314,14 @@ impl Engine {
                     });
                 }
             }
+            Event::SecurityAlert { peer, alert } => self.emit(ChatEvent::SecurityAlert {
+                peer: peer.to_string(),
+                reason: match alert {
+                    Alert::PqKeyChanged => "key_changed",
+                    Alert::PqMissing => "key_missing",
+                }
+                .to_owned(),
+            }),
             Event::Wallet { peer, account } => {
                 // Only contacts can be paid from the chat.
                 if self.shared.is_contact(&peer) && self.shared.store_peer_wallet(&peer, account) {

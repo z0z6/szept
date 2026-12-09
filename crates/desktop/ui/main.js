@@ -65,6 +65,14 @@ function renderContacts(contacts) {
         el("button", {
           class: "icon-button remove",
           type: "button",
+          title: t("Bezpieczeństwo i numer bezpieczeństwa"),
+          "aria-label": t("Bezpieczeństwo kontaktu {alias}", { alias: contact.alias }),
+          text: "🛡",
+          onclick: () => showSecurity(contact),
+        }),
+        el("button", {
+          class: "icon-button remove",
+          type: "button",
           title: t("Nowy klucz kontaktu (po ponownej instalacji)"),
           "aria-label": t("Zaktualizuj klucz kontaktu {alias}", { alias: contact.alias }),
           text: "🔑",
@@ -159,6 +167,7 @@ $("settings-open").addEventListener("click", () => {
     radio.checked = radio.value === currentTextSize();
   }
   renderSoundChoices();
+  loadNetwork();
   settingsDialog.showModal();
 });
 
@@ -468,6 +477,79 @@ $("archive-form").addEventListener("submit", async (event) => {
   } finally {
     $("archive-confirm").disabled = false;
     $("archive-progress").hidden = true;
+  }
+});
+
+// Security: post-quantum key and safety number
+let securityOf = null;
+
+const SECURITY_LEVELS = {
+  verified: N_("Zweryfikowany: klucz postkwantowy (ML-DSA) sprawdzony numerem bezpieczeństwa."),
+  post_quantum: N_("Klucz postkwantowy (ML-DSA) zapamiętany przy pierwszym połączeniu, jeszcze niesprawdzony."),
+  classic: N_("Tylko klucz klasyczny (Ed25519): kontakt ma starszą wersję Szeptu albo nie łączyliście się od aktualizacji."),
+};
+
+async function showSecurity(contact) {
+  securityOf = contact;
+  $("security-error").hidden = true;
+  $("security-title").textContent = t("Bezpieczeństwo: {alias}", { alias: contact.alias });
+  try {
+    const security = await invoke("contact_security", { peer: contact.id });
+    $("security-level").textContent = t(SECURITY_LEVELS[security.level] || security.level);
+    $("security-number").textContent = security.safety_number;
+    const verify = $("security-verify");
+    verify.hidden = security.level === "classic";
+    verify.dataset.verified = String(security.level === "verified");
+    verify.textContent = security.level === "verified" ? t("Cofnij weryfikację") : t("Numery się zgadzają");
+    $("security-dialog").showModal();
+  } catch (err) {
+    showStatus(err);
+  }
+}
+
+$("security-verify").addEventListener("click", async () => {
+  if (!securityOf) return;
+  const verified = $("security-verify").dataset.verified !== "true";
+  try {
+    await invoke("set_contact_verified", { peer: securityOf.id, verified });
+    await showSecurity(securityOf);
+  } catch (err) {
+    $("security-error").textContent = friendly(err);
+    $("security-error").hidden = false;
+  }
+});
+
+listen("security-alert", (event) => {
+  const { alias, reason } = event.payload;
+  $("alert-text").textContent =
+    reason === "key_changed"
+      ? t("{alias} przedstawił inny klucz postkwantowy niż wcześniej. Połączenie zostało odrzucone: ktoś może się podszywać. Porównaj numer bezpieczeństwa osobiście, zanim napiszesz coś poufnego.", { alias })
+      : t("{alias} nie potwierdził klucza postkwantowego, choć robił to wcześniej. Połączenie zostało odrzucone: ktoś może wymuszać słabsze połączenie. Jeśli ta osoba wróciła do starszej wersji Szeptu, poproś ją o aktualizację.", { alias });
+  if (!$("alert-dialog").open) $("alert-dialog").showModal();
+});
+
+// Network: own relays
+async function loadNetwork() {
+  $("network-error").hidden = true;
+  try {
+    const settings = await invoke("network_settings");
+    $("relays").value = settings.relays.join("\n");
+    $("relay-only").checked = settings.relay_only;
+  } catch (err) {
+    $("network-error").textContent = friendly(err);
+    $("network-error").hidden = false;
+  }
+}
+
+$("network-save").addEventListener("click", async () => {
+  $("network-error").hidden = true;
+  const relays = $("relays").value.split("\n").map((line) => line.trim()).filter(Boolean);
+  try {
+    await invoke("set_network_settings", { relays, relayOnly: $("relay-only").checked });
+    showStatus(t("Ustawienia sieci zapisane. Zadziałają po ponownym uruchomieniu Szeptu."));
+  } catch (err) {
+    $("network-error").textContent = friendly(err);
+    $("network-error").hidden = false;
   }
 });
 

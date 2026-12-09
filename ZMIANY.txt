@@ -1,28 +1,33 @@
-Wzmocnienie bezpieczeństwa Szeptu – etap 1 planu („Bastion i Szept – plan wzmocnienia bezpieczeństwa”).
+Szept – etap 2 planu bezpieczeństwa (część bez nowych zależności).
 Skopiuj zawartość folderu szept/ do repo, nadpisując pliki. Żaden plik nie jest usuwany.
+Cargo.lock bez zmian – nie dochodzi żadna biblioteka.
 
 CO SIĘ ZMIENIA
-1. Android: klucz tożsamości (identity.key) i seed Nano (wallet.seed) są szyfrowane na dysku
-   (ChaCha20-Poly1305, crates/core/src/sealed.rs) kluczem urządzenia opakowanym kluczem
-   AES-256 z Android Keystore / StrongBox (DeviceKey.kt). Pliki ze starszych wersji są
-   szyfrowane przy pierwszym uruchomieniu (jawna kopia najpierw nadpisywana zerami).
-   Telefon z wadliwym Keystore działa jak dotąd, z jawnymi plikami.
-   Komputer i klient terminalowy: bez zmian (magazyn kluczy systemu to następny krok).
-2. Android: zrzuty i nagrywanie ekranu zablokowane domyślnie (ustawienia → „Prywatność ekranu”),
-   przyciski „Kod się zgadza, dodaj” i „Wyślij … XNO” ignorują dotknięcia przez nakładki,
-   wyłączenie potwierdzania kodem NFC pyta o zgodę. 7 nowych tekstów we wszystkich 11 językach.
-3. CI: job „cargo-deny” (podatności RustSec, wycofane wersje, tylko crates.io), codziennie
-   i przy każdym pushu; atestacja pochodzenia SLSA wydań; odcisk certyfikatu APK
-   (szept-android-cert.txt) w wydaniu.
-4. SECURITY.md (zgłaszanie podatności, model zagrożeń, sprawdzanie plików), README zaktualizowane.
+1. Postkwantowa tożsamość kontaktów: ML-DSA-65 (FIPS 204) obok Ed25519 (crates/core/src/pq.rs).
+   - Nowy protokół komunikator/chat/1: zaraz po TLS obie strony podpisują ML-DSA wartość
+     z eksportera TLS tej sesji, swoją rolę i oba identyfikatory (podpisu nie da się przenieść).
+   - Klucz kontaktu zapamiętywany przy pierwszym połączeniu (pq_keys.json). Inny klucz później
+     albo powrót do starego protokołu po dowiedzionym kluczu = odrzucenie połączenia + ostrzeżenie
+     (Android: okno „Uwaga”, komputer: okno ostrzeżenia, terminal: komunikat „UWAGA”).
+   - Zgodność: ze starszymi wersjami (komunikator/chat/0) Szept łączy się jak dotąd, dopóki kontakt
+     nie dowiódł klucza PQ. Wybór protokołu negocjuje QUIC (ALPN), bez dodatkowych rund.
+   - Klucz ML-DSA wyprowadzony z ziarna Ed25519 (BLAKE3 derive_key): brak nowego pliku z kluczem,
+     archiwa i przywracanie bez zmian.
+2. Numer bezpieczeństwa: 12 grup po 5 cyfr z obu kluczy obu stron. Android: menu kontaktu ⋮ →
+   „Bezpieczeństwo”; komputer: przycisk 🛡 przy kontakcie. „Numery się zgadzają” oznacza kontakt
+   jako zweryfikowany.
+3. Własny przekaźnik iroh i tryb „tylko przez przekaźnik” (kontakty nie poznają adresu IP):
+   Android i komputer → Ustawienia → Sieć. Zapis w network.json, działa po ponownym uruchomieniu.
+4. Android: wysyłka XNO wymaga blokady ekranu (PIN/wzór/odcisk) – ustawienie, domyślnie włączone.
+   Na komputerze bez zmian (brak systemowego potwierdzenia bez nowej biblioteki).
+5. 26 nowych tekstów w 11 językach (592/592), README i SECURITY.md zaktualizowane.
 
 PLIKI
-[ZMIENIONY] .github/workflows/ci.yml
-[ZMIENIONY] .gitignore
 [ZMIENIONY] README.md
+[ZMIENIONY] SECURITY.md
 [ZMIENIONY] android/app/src/main/java/org/komunikator/app/MainActivity.kt
 [ZMIENIONY] android/app/src/main/java/org/komunikator/app/Messenger.kt
-[ZMIENIONY] android/app/src/main/java/org/komunikator/app/NfcPairingDialog.kt
+[ZMIENIONY] android/app/src/main/java/org/komunikator/app/Security.kt
 [ZMIENIONY] android/app/src/main/java/org/komunikator/app/Settings.kt
 [ZMIENIONY] android/app/src/main/java/org/komunikator/app/Themes.kt
 [ZMIENIONY] android/app/src/main/java/org/komunikator/app/Wallet.kt
@@ -36,11 +41,17 @@ PLIKI
 [ZMIENIONY] android/app/src/main/res/raw/i18n_pt.json
 [ZMIENIONY] android/app/src/main/res/raw/i18n_ru.json
 [ZMIENIONY] android/app/src/main/res/raw/i18n_zh.json
-[ZMIENIONY] crates/core/src/identity.rs
+[ZMIENIONY] crates/cli/src/main.rs
 [ZMIENIONY] crates/core/src/lib.rs
+[ZMIENIONY] crates/core/src/node.rs
+[ZMIENIONY] crates/core/src/protocol.rs
+[ZMIENIONY] crates/desktop/src/main.rs
 [ZMIENIONY] crates/desktop/ui/i18n-data.js
+[ZMIENIONY] crates/desktop/ui/index.html
+[ZMIENIONY] crates/desktop/ui/main.js
+[ZMIENIONY] crates/desktop/ui/style.css
+[ZMIENIONY] crates/ffi/src/engine.rs
 [ZMIENIONY] crates/ffi/src/lib.rs
-[ZMIENIONY] crates/ffi/src/wallet.rs
 [ZMIENIONY] i18n/ar.json
 [ZMIENIONY] i18n/de.json
 [ZMIENIONY] i18n/en.json
@@ -52,25 +63,23 @@ PLIKI
 [ZMIENIONY] i18n/pt.json
 [ZMIENIONY] i18n/ru.json
 [ZMIENIONY] i18n/zh.json
-[NOWY]      SECURITY.md
-[NOWY]      android/app/src/main/java/org/komunikator/app/DeviceKey.kt
-[NOWY]      android/app/src/main/java/org/komunikator/app/Security.kt
-[NOWY]      crates/core/src/sealed.rs
-[NOWY]      deny.toml
+[NOWY]      crates/core/src/pq.rs
+[NOWY]      crates/core/tests/pq.rs
 
 WAŻNE PRZED SCALENIEM
-- Kod Rust i Kotlin NIE był kompilowany w środowisku, w którym powstał (brak toolchaina 1.97.1).
-  Pliki Rust przeszły rustfmt, API aws-lc-rs 1.19 sprawdzono w jego źródłach, a nowe zależności
-  nie są potrzebne (Cargo.lock bez zmian). Pierwszą weryfikacją jest CI: wrzuć zmiany jako pull
-  request i poczekaj na zielone „Format i clippy”, testy i build APK.
-- Nowe testy: crates/core/src/sealed.rs (7 testów: szyfrowanie, odmowa przy zmianie bajtu,
-  migracja jawnego pliku) i identity.rs (przywracanie tożsamości).
-- Sprawdź ręcznie na telefonie: aktualizacja ze starszej wersji (kontakty i tożsamość zostają).
-  W buildzie debug `adb shell run-as org.komunikator.app head -c 10 files/identity.key`
-  powinno wypisać „SZEPT-SEJF”.
-- tools/__pycache__ zostało dopisane do .gitignore; usuń je z repo: git rm -r --cached tools/__pycache__
+- Kod NIE był kompilowany (brak toolchaina 1.97.1 w środowisku, w którym powstał). Sprawdzone:
+  rustfmt (CI ma cargo fmt --check), API aws-lc-rs 1.19 (ML-DSA, stabilne – bez funkcji unstable)
+  i iroh 1.5 (connect_with_opts + with_additional_alpns, export_keying_material, RelayMode::custom,
+  clear_ip_transports) sprawdzone w ich źródłach z crates.io, JS przez node --check.
+- Wrzuć jako pull request i poczekaj na CI. Błędy kompilacji, jeśli będą, przyślij – poprawię.
+- Nowe testy: crates/core/tests/pq.rs (4 testy na prawdziwych węzłach: obie strony z PQ,
+  zmieniony klucz odrzucony, starsza wersja działa, powrót do starego protokołu odrzucony)
+  i crates/core/src/pq.rs (5 testów jednostkowych).
+- Sprawdź ręcznie na dwóch urządzeniach z nową wersją: po połączeniu „Bezpieczeństwo” pokazuje
+  „Klucz postkwantowy … jeszcze niesprawdzony”, a numery na obu urządzeniach są identyczne.
+- Zgodność wsteczna: wersja z tą paczką rozmawia ze starszą, ale gdy kontakt raz połączy się nową
+  wersją, powrót do starszej zostanie odrzucony (to celowe – ochrona przed wymuszeniem).
 
-USTAWIENIA GITHUBA (ręcznie, nie da się ich wrzucić plikiem)
-- Settings → Code security → Private vulnerability reporting: Enable (SECURITY.md na to wskazuje).
-- Settings → Branches → reguła dla main: Require a pull request, Require status checks
-  (Format i clippy, Build), Require signed commits.
+CZEGO TU NIE MA (wymaga nowych bibliotek, więc pull requestów z CI)
+- ratchet nad transportem (OpenMLS albo libsignal), szyfrowana historia (SQLCipher),
+  magazyn kluczy systemu na komputerze (keyring), przenoszenie odcisku ML-DSA w kodzie QR i NFC.

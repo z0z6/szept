@@ -1621,3 +1621,13 @@ body {
 .actions + .hint {
   margin-top: 0.6rem;
 }
+
+/* The safety number: 12 groups of 5 digits to read aloud. */
+.safety-number {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 1.15em;
+  letter-spacing: 0.08em;
+  line-height: 1.7;
+  word-spacing: 0.4em;
+  user-select: all;
+}

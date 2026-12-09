@@ -17,8 +17,10 @@ Szept chroni:
 
 - **treść rozmów w sieci**, także przed nagraniem dziś i odszyfrowaniem przyszłym komputerem kwantowym
   (TLS 1.3 w QUIC, hybryda X25519MLKEM768);
-- **przed podszyciem się pod kontakt** w sieci (obie strony dowodzą klucza Ed25519; parowanie NFC
-  z kodem do porównania);
+- **przed podszyciem się pod kontakt** w sieci, także przyszłym komputerem kwantowym: obie strony
+  dowodzą klucza Ed25519 i klucza ML-DSA-65 związanego z sesją TLS; zmieniony klucz albo wymuszanie
+  starszego protokołu kończy się odrzuceniem połączenia. Numer bezpieczeństwa do porównania osobiście;
+  parowanie NFC z kodem do porównania;
 - **przed obcymi połączeniami** (tylko kontakty z listy);
 - **na Androidzie: klucz tożsamości i seed Nano na dysku** (zaszyfrowane kluczem z Android Keystore),
   zrzuty ekranu i nakładki innych aplikacji.
@@ -27,8 +29,10 @@ Szept nie chroni (jeszcze):
 
 - przed kimś, kto przejmie odblokowane urządzenie albo ma na nim uprawnienia roota;
 - klucza na dysku w aplikacji okienkowej i kliencie terminalowym (tam: szyfrowanie całego dysku);
-- przed podszyciem się z użyciem przyszłego komputera kwantowego (tożsamość to Ed25519);
-- metadanych: serwery pomocnicze iroh widzą, kto z kim się łączy, a kontakty widzą adres IP;
+- przy pierwszym połączeniu z kontaktem klucz ML-DSA jest przyjmowany bez sprawdzenia (zaufanie przy
+  pierwszym użyciu), dopóki nie porównacie numeru bezpieczeństwa;
+- metadanych: serwery pomocnicze iroh widzą, kto z kim się łączy (własny przekaźnik i tryb „tylko przez
+  przekaźnik” ograniczają to w ustawieniach sieci);
 - wiadomości po stronie odbiorcy (brak Double Ratchet nad transportem).
 
 Kod nie przeszedł niezależnego audytu.

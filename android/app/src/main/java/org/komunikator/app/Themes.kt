@@ -236,6 +236,15 @@ class Appearance(context: Context) {
         prefs.edit().putBoolean(KEY_SCREEN_SECURE, on).apply()
     }
 
+    /** Sending XNO asks for the screen lock (PIN, pattern or fingerprint) first. */
+    var walletLock: Boolean by mutableStateOf(prefs.getBoolean(KEY_WALLET_LOCK, true))
+        private set
+
+    fun chooseWalletLock(on: Boolean) {
+        walletLock = on
+        prefs.edit().putBoolean(KEY_WALLET_LOCK, on).apply()
+    }
+
     private fun isSound(id: String): Boolean = id == "none" || SOUND_CHOICES.any { it.id == id }
 
     /** The preferences as archives and settings files carry them, the same on every platform. */
@@ -249,6 +258,7 @@ class Appearance(context: Context) {
         "language" to language,
         "nfc_confirm_code" to if (nfcConfirm) "on" else "off",
         "screen_secure" to if (screenSecure) "on" else "off",
+        "wallet_lock" to if (walletLock) "on" else "off",
     )
 
     /** Applies preferences from an archive or a settings file. Returns how many were known. */
@@ -286,6 +296,10 @@ class Appearance(context: Context) {
             chooseScreenSecure(it == "on")
             applied++
         }
+        preferences["wallet_lock"]?.takeIf { it == "on" || it == "off" }?.let {
+            chooseWalletLock(it == "on")
+            applied++
+        }
         preferences["language"]?.takeIf { it == "system" || LANGUAGES.any { known -> known.code == it } }?.let {
             chooseLanguage(it)
             applied++
@@ -319,5 +333,10 @@ class Appearance(context: Context) {
         const val KEY_LANGUAGE = "language"
         const val KEY_NFC_CONFIRM = "nfc_confirm_code"
         const val KEY_SCREEN_SECURE = "screen_secure"
+        const val KEY_WALLET_LOCK = "wallet_lock"
+
+        /** The wallet-lock setting, read without an [Appearance] at hand. */
+        fun walletLock(context: Context): Boolean =
+            context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getBoolean(KEY_WALLET_LOCK, true)
     }
 }

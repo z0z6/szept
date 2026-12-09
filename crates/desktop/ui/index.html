@@ -203,6 +203,24 @@
       </div>
     </section>
 
+    <section aria-labelledby="network-title">
+      <h3 id="network-title">Sieć</h3>
+      <p class="hint">
+        Przekaźniki pomagają się połączyć, gdy bezpośrednie połączenie jest niemożliwe. Widzą,
+        kto łączy się z kim, nigdy treści. Możesz postawić własny (iroh-relay).
+        Zmiany działają po ponownym uruchomieniu Szeptu.
+      </p>
+      <label class="field">Własne przekaźniki (jeden adres https:// w wierszu, puste = publiczne)
+        <textarea id="relays" rows="2" spellcheck="false" autocomplete="off"></textarea>
+      </label>
+      <label class="check"><input type="checkbox" id="relay-only">
+        <span>Tylko przez przekaźnik (kontakty nie poznają Twojego adresu IP)</span></label>
+      <div class="actions">
+        <button class="button" id="network-save" type="button">Zapisz ustawienia sieci</button>
+      </div>
+      <p class="error" id="network-error" role="alert" hidden></p>
+    </section>
+
     <section aria-labelledby="archive-title">
       <h3 id="archive-title">Archiwum</h3>
       <p class="hint">
@@ -251,6 +269,33 @@
       <div class="dialog-actions">
         <button class="button" type="button" data-close>Anuluj</button>
         <button class="button primary" id="archive-confirm" type="submit"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="security-dialog" aria-labelledby="security-title">
+    <form method="dialog">
+      <h2 id="security-title"></h2>
+      <p id="security-level"></p>
+      <p class="hint">
+        Porównaj ten numer z numerem na urządzeniu kontaktu – osobiście albo w rozmowie, w której
+        słyszysz jego głos. Jeśli są takie same, nikt nie podsłuchuje i nie podszywa się pod żadne z was.
+      </p>
+      <p class="safety-number" id="security-number"></p>
+      <p class="error" id="security-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button class="button" type="button" data-close>Zamknij</button>
+        <button class="button primary" type="button" id="security-verify"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="alert-dialog" aria-labelledby="alert-title">
+    <form method="dialog">
+      <h2 id="alert-title">Uwaga</h2>
+      <p class="warning" id="alert-text"></p>
+      <div class="dialog-actions">
+        <button class="button primary" type="submit">Rozumiem</button>
       </div>
     </form>
   </dialog>

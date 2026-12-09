@@ -39,6 +39,8 @@ import uniffi.komunikator_ffi.maxAvatarLen
 import uniffi.komunikator_ffi.maxMediaSize
 import uniffi.komunikator_ffi.normalizeId
 import uniffi.komunikator_ffi.setDeviceKey
+import uniffi.komunikator_ffi.ContactSecurity
+import uniffi.komunikator_ffi.NetworkSettings
 
 /** Where a message is on its way. */
 enum class Status {
@@ -149,6 +151,8 @@ data class UiState(
     val groups: List<Group> = emptyList(),
     /** A short report to show once, such as "archive saved". */
     val info: String? = null,
+    /** A security warning to show once: a connection was refused. */
+    val alert: String? = null,
     /** An archive is being written or read. */
     val busy: Boolean = false,
     /** Our Nano wallet, off until the person turns it on. */
@@ -415,6 +419,7 @@ class Messenger(private val application: Application) : EventListener {
                 refreshBalance()
             }
             is ChatEvent.WalletChanged -> refreshBalance()
+            is ChatEvent.SecurityAlert -> securityAlert(event.peer, event.reason)
             is ChatEvent.Delivered -> synchronized(sendLock) {
                 val group = event.group
                 if (group == null) {
@@ -1256,6 +1261,37 @@ class Messenger(private val application: Application) : EventListener {
         } else {
             it.copy(messages = it.messages + (peer to conversation + message))
         }
+    }
+
+    /** A connection was refused because the contact could not prove its post-quantum key. */
+    private fun securityAlert(peer: String, reason: String) {
+        val alias = _state.value.contacts.firstOrNull { it.id == peer }?.alias ?: peer.take(12)
+        val text = if (reason == "key_changed") {
+            t("{alias} przedstawił inny klucz postkwantowy niż wcześniej. Połączenie zostało odrzucone: ktoś może się podszywać. Porównaj numer bezpieczeństwa osobiście, zanim napiszesz coś poufnego.", "alias" to alias)
+        } else {
+            t("{alias} nie potwierdził klucza postkwantowego, choć robił to wcześniej. Połączenie zostało odrzucone: ktoś może wymuszać słabsze połączenie. Jeśli ta osoba wróciła do starszej wersji Szeptu, poproś ją o aktualizację.", "alias" to alias)
+        }
+        _state.update { it.copy(alert = text) }
+    }
+
+    fun clearAlert() = _state.update { it.copy(alert = null) }
+
+    /** How well a contact's identity is proven, with the safety number. Quick. */
+    fun security(contact: Contact): ContactSecurity? = try {
+        core?.security(contact.id)
+    } catch (e: Exception) {
+        null
+    }
+
+    fun setVerified(contact: Contact, verified: Boolean) = withCore { app ->
+        app.setContactVerified(contact.id, verified)
+    }
+
+    fun networkSettings(): NetworkSettings? = core?.networkSettings()
+
+    fun setNetworkSettings(relays: List<String>, relayOnly: Boolean) = withCore { app ->
+        app.setNetworkSettings(relays, relayOnly)
+        _state.update { it.copy(info = t("Ustawienia sieci zapisane. Zadziałają po ponownym uruchomieniu Szeptu.")) }
     }
 
     private fun withCore(action: (App) -> Unit) {

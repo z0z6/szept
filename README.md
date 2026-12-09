@@ -157,7 +157,7 @@ Build lokalny: w `crates/desktop` uruchom `npm ci`, a potem `npx tauri build`. N
 ## Sieć i „brak serwera”
 
 - Urządzenia łączą się bezpośrednio przez QUIC ([iroh](https://github.com/n0-computer/iroh)), adresowane kluczem publicznym.
-- W trybie domyślnym pomagają dwa rodzaje publicznych serwerów projektu iroh: wyszukiwanie adresu po kluczu oraz przekaźnik (relay) dla sieci, których NAT nie da się przebić. Widzą, kto z kim się łączy, nie widzą treści. Oba można zastąpić własnymi.
+- W trybie domyślnym pomagają dwa rodzaje publicznych serwerów projektu iroh: wyszukiwanie adresu po kluczu oraz przekaźnik (relay) dla sieci, których NAT nie da się przebić. Widzą, kto z kim się łączy, nie widzą treści. Własny przekaźnik (`iroh-relay`) ustawisz w aplikacji: Ustawienia → Sieć. Tam też jest tryb „tylko przez przekaźnik”, w którym kontakty nie poznają Twojego adresu IP (przekaźnik nadal go widzi).
 - W trybie `--local` program nie kontaktuje się z niczym poza rozmówcą.
 - Włączony portfel Nano łączy się dodatkowo z węzłem Nano (patrz „Portfel Nano”). Wyłączony nie łączy się z niczym.
 
@@ -167,6 +167,7 @@ Co jest:
 
 - tożsamość to para kluczy Ed25519 generowana na urządzeniu;
 - połączenie jest szyfrowane end-to-end (TLS 1.3 w QUIC, rustls z aws-lc-rs), obie strony dowodzą swojego klucza Ed25519, także gdy pakiety idą przez przekaźnik;
+- obie strony dowodzą też klucza postkwantowego ML-DSA-65 (NIST FIPS 204), zaraz po uzgodnieniu TLS (protokół `komunikator/chat/1`, `crates/core/src/pq.rs`). Każda podpisuje wartość wyprowadzoną z tej konkretnej sesji TLS (eksporter kluczy, RFC 8446 §7.5), swoją rolę i oba identyfikatory, więc podpisu nie da się przenieść na inne połączenie. Klucz kontaktu jest zapamiętywany przy pierwszym połączeniu (`pq_keys.json`); inny klucz później albo powrót kontaktu, który już go dowiódł, do starego protokołu kończy się odrzuceniem połączenia i ostrzeżeniem. Numer bezpieczeństwa (12 grup po 5 cyfr, menu kontaktu → „Bezpieczeństwo”) obejmuje oba klucze obu stron; po porównaniu osobiście kontakt jest oznaczony jako zweryfikowany. Klucz ML-DSA jest wyprowadzany z ziarna klucza Ed25519, więc archiwa i przywracanie działają bez zmian: komputer kwantowy odzyskuje z klucza publicznego Ed25519 skalar, nigdy ziarno. Ze starszymi wersjami Szept łączy się jak dotąd (`komunikator/chat/0`), dopóki kontakt nie dowiódł klucza postkwantowego;
 - wymiana kluczy jest hybrydowa i odporna na komputery kwantowe: X25519MLKEM768, czyli X25519 połączone z ML-KEM-768 (NIST FIPS 203). Nagrany dziś ruch pozostaje tajny, dopóki nie zostaną złamane oba algorytmy. Dwa urządzenia z Szeptem zawsze uzgadniają hybrydę, a podpisane uzgadnianie TLS 1.3 nie pozwala atakującemu zepchnąć ich do samego X25519. Klasyczne grupy zostają tylko dla serwerów pomocniczych iroh i starszych wersji Szeptu. Test w `crates/core/src/crypto.rs` sprawdza to na prawdziwym połączeniu z węzłem, który przyjmuje wyłącznie hybrydę;
 - dane w połączeniu chroni AES-GCM albo ChaCha20-Poly1305, z nowymi kluczami dla każdego połączenia (forward secrecy);
 - połączenia przyjmowane są tylko od osób z listy kontaktów;
@@ -184,8 +185,8 @@ Czego jeszcze nie ma:
 
 - Double Ratchet nad transportem (ochrona wiadomości czekających w kolejce i zapisanych);
 - szyfrowania klucza na dysku w aplikacji okienkowej i kliencie terminalowym: tam `identity.key` i `wallet.seed` leżą jak dotąd z prawami tylko dla właściciela (magazyn kluczy systemu – Secret Service, Keychain, Credential Manager – to następny krok). Pobrane pliki leżą w zwykłym folderze na każdym systemie. Przed kimś, kto dostanie Twój komputer do ręki, chroni tam tylko szyfrowanie całego dysku (LUKS, BitLocker, FileVault) i blokada ekranu;
-- podpisów odpornych na komputery kwantowe: tożsamość to nadal Ed25519. To zagraża tylko podszywaniu się w przyszłości, nie poufności nagranego dziś ruchu;
-- ukrycia adresu IP przed kontaktami; publiczne serwery pomocnicze iroh widzą, kto z kim się łączy (tryb `--local` albo własny przekaźnik tego unika);
+- postkwantowego uwierzytelnienia przy pierwszym połączeniu z kontaktem: klucz ML-DSA jest zapamiętywany przy pierwszym kontakcie (zaufanie przy pierwszym użyciu), a parowanie NFC i kod QR przenoszą na razie tylko identyfikator Ed25519. Pełną pewność daje porównanie numeru bezpieczeństwa;
+- ukrycia metadanych przed serwerami pomocniczymi: przekaźnik i wyszukiwanie adresów widzą, kto z kim się łączy (własny przekaźnik ogranicza to do serwera, któremu ufasz; tryb „tylko przez przekaźnik” ukrywa adres IP przed kontaktami);
 - niezależnego audytu.
 
 ## Budowanie

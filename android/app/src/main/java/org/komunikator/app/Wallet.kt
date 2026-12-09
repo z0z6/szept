@@ -278,6 +278,8 @@ fun SendNanoDialog(
     var ready by remember { mutableStateOf<Pair<String, String>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var submitted by remember { mutableStateOf(false) }
+    // Sending asks for the screen lock first (setting, on by default).
+    val gate = rememberScreenLockGate()
     LaunchedEffect(submitted, paying) {
         if (submitted && !paying) onDismiss()
     }
@@ -349,8 +351,10 @@ fun SendNanoDialog(
                 } else {
                     Button(
                         onClick = {
-                            submitted = true
-                            onSend(confirmed.first, confirmed.second)
+                            gate(t("Wysłać {amount} XNO?", "amount" to confirmed.second)) {
+                                submitted = true
+                                onSend(confirmed.first, confirmed.second)
+                            }
                         },
                         modifier = Modifier.refuseObscuredTouches(),
                     ) { Text(t("Wyślij {amount} XNO", "amount" to confirmed.second)) }

@@ -270,6 +270,14 @@ private fun Root(model: Messenger, appearance: Appearance, dark: Boolean, onRest
             text = { Text(friendly(message)) },
         )
     }
+    state.alert?.let { message ->
+        AlertDialog(
+            onDismissRequest = model::clearAlert,
+            confirmButton = { TextButton(onClick = model::clearAlert) { Text(t("Rozumiem")) } },
+            title = { Text(t("Uwaga")) },
+            text = { Text(message) },
+        )
+    }
     state.info?.let { message ->
         AlertDialog(
             onDismissRequest = model::clearInfo,
@@ -342,6 +350,7 @@ private fun ContactsScreen(
     val hasNfc = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC) }
     var removing by remember { mutableStateOf<Contact?>(null) }
     var rekeying by remember { mutableStateOf<Contact?>(null) }
+    var securityFor by remember { mutableStateOf<Contact?>(null) }
     var menuFor by remember { mutableStateOf<String?>(null) }
     var newGroup by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
@@ -475,6 +484,13 @@ private fun ContactsScreen(
                                 TextButton(onClick = { menuFor = contact.id }) { Text("⋮") }
                                 DropdownMenu(expanded = menuFor == contact.id, onDismissRequest = { menuFor = null }) {
                                     DropdownMenuItem(
+                                        text = { Text(t("Bezpieczeństwo")) },
+                                        onClick = {
+                                            menuFor = null
+                                            securityFor = contact
+                                        },
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text(t("Nowy klucz kontaktu")) },
                                         onClick = {
                                             menuFor = null
@@ -521,6 +537,8 @@ private fun ContactsScreen(
             onWalletToggle = { toggleWallet() },
             onWalletRestore = { walletRestore = true },
             onWalletNodes = { walletNodes = true },
+            network = remember { model.networkSettings() },
+            onSaveNetwork = model::setNetworkSettings,
             onDismiss = { settings = false },
         )
     }
@@ -575,6 +593,19 @@ private fun ContactsScreen(
                 walletNodes = false
                 model.walletSetNodes(nodes)
             },
+        )
+    }
+
+    securityFor?.let { contact ->
+        var security by remember(contact.id) { mutableStateOf(model.security(contact)) }
+        SecurityDialog(
+            contact = contact,
+            security = security,
+            onVerify = { verified ->
+                model.setVerified(contact, verified)
+                security = security?.copy(level = if (verified) "verified" else "post_quantum")
+            },
+            onDismiss = { securityFor = null },
         )
     }
 

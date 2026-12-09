@@ -16,6 +16,11 @@ use serde::{Deserialize, Serialize};
 /// number on every incompatible change.
 pub const ALPN: &[u8] = b"komunikator/chat/0";
 
+/// The same protocol, preceded by post-quantum authentication of both sides
+/// (ML-DSA-65, see [`crate::pq`]). Offered first; [`ALPN`] stays for contacts
+/// running older versions, until they have proven a post-quantum key once.
+pub const ALPN_PQ: &[u8] = b"komunikator/chat/1";
+
 /// Upper bound for one encoded frame. Larger streams are rejected unread.
 pub const MAX_FRAME_LEN: usize = 64 * 1024;
 

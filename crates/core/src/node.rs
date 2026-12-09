@@ -4,6 +4,8 @@
 //! Connections are direct QUIC connections between two devices, addressed by
 //! public key. Both sides prove their key in the TLS 1.3 handshake, so the
 //! connection is encrypted end to end even when a relay forwards the packets.
+//! With [`Options::pq`] set, both sides also prove an ML-DSA-65 key right
+//! after the handshake (see [`crate::pq`]).
 
 use std::{
     collections::{HashMap, HashSet},
@@ -17,8 +19,8 @@ use std::{
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use iroh::{
-    Endpoint, EndpointAddr, EndpointId, RelayMode,
-    endpoint::{Connection, RecvStream, SendStream, presets},
+    Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl,
+    endpoint::{ConnectOptions, Connection, RecvStream, SendStream, presets},
     protocol::{AcceptError, ProtocolHandler, Router},
 };
 use tokio::{
@@ -32,10 +34,11 @@ use tracing::debug;
 use crate::{
     files,
     identity::Identity,
+    pq::{self, Check, PqConfig},
     protocol::{
-        ALPN, FETCH_GONE, FETCH_OK, FETCH_UNKNOWN, FetchRequest, FileOffer, Frame, GroupId,
-        GroupInfo, MAX_AVATAR_LEN, MAX_FRAME_LEN, MAX_MEDIA_SIZE, Media, MessageId, Outgoing, Post,
-        Signal,
+        ALPN, ALPN_PQ, FETCH_GONE, FETCH_OK, FETCH_UNKNOWN, FetchRequest, FileOffer, Frame,
+        GroupId, GroupInfo, MAX_AVATAR_LEN, MAX_FRAME_LEN, MAX_MEDIA_SIZE, Media, MessageId,
+        Outgoing, Post, Signal,
     },
 };
 
@@ -50,6 +53,9 @@ const CLOSE_NOT_A_CONTACT: u32 = 1;
 
 /// QUIC application error code sent when a contact is removed.
 const CLOSE_CONTACT_REMOVED: u32 = 2;
+
+/// QUIC application error code sent when post-quantum authentication fails.
+const CLOSE_PQ_AUTH: u32 = 3;
 
 /// Number of events buffered for the user interface.
 const EVENT_BUFFER: usize = 256;
@@ -70,6 +76,30 @@ pub enum Network {
     /// Uses nothing outside this machine or local network. Contacts must be
     /// dialled with a full address. Used by the tests.
     LocalOnly,
+}
+
+/// Extra settings of a node. The default is what [`Node::spawn`] uses.
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    /// Post-quantum authentication of contacts (ML-DSA-65). `None`: off,
+    /// only the older protocol is spoken.
+    pub pq: Option<PqConfig>,
+    /// Our own relay servers in place of the public ones. Empty: public.
+    pub relays: Vec<RelayUrl>,
+    /// Reach contacts only through relays: they never learn our IP address.
+    /// Slower, and the relay still sees it.
+    pub relay_only: bool,
+}
+
+/// A reason to warn the person about a contact. The connection was closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Alert {
+    /// The contact proved a different post-quantum key than before: someone
+    /// may be impersonating them.
+    PqKeyChanged,
+    /// The contact proved a post-quantum key before, but now speaks only the
+    /// older protocol: someone may be forcing a weaker connection.
+    PqMissing,
 }
 
 /// Something that happened on the network, reported to the user interface.
@@ -130,6 +160,8 @@ pub enum Event {
         peer: EndpointId,
         account: Option<[u8; 32]>,
     },
+    /// A connection with a contact was refused for a security reason.
+    SecurityAlert { peer: EndpointId, alert: Alert },
 }
 
 /// A file this device offered to a contact.
@@ -156,6 +188,8 @@ struct Inner {
     /// Files offered to contacts, by the id of the offering message.
     shares: Mutex<HashMap<MessageId, Share>>,
     events: mpsc::Sender<Event>,
+    /// Post-quantum authentication, when on.
+    pq: Option<PqConfig>,
 }
 
 impl Node {
@@ -168,12 +202,30 @@ impl Node {
         contacts: impl IntoIterator<Item = EndpointId>,
         network: Network,
     ) -> Result<(Self, mpsc::Receiver<Event>)> {
-        let builder = match network {
+        Self::spawn_with(identity, contacts, network, Options::default()).await
+    }
+
+    /// Like [`Node::spawn`], with extra settings.
+    pub async fn spawn_with(
+        identity: &Identity,
+        contacts: impl IntoIterator<Item = EndpointId>,
+        network: Network,
+        options: Options,
+    ) -> Result<(Self, mpsc::Receiver<Event>)> {
+        let mut builder = match network {
             Network::Public => Endpoint::builder(presets::N0),
             Network::LocalOnly => {
                 Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled)
             }
         };
+        if network == Network::Public {
+            if !options.relays.is_empty() {
+                builder = builder.relay_mode(RelayMode::custom(options.relays.clone()));
+            }
+            if options.relay_only {
+                builder = builder.clear_ip_transports();
+            }
+        }
         let endpoint = builder
             .crypto_provider(crate::crypto::provider())
             .secret_key(identity.secret_key())
@@ -188,10 +240,14 @@ impl Node {
             connections: Mutex::default(),
             shares: Mutex::default(),
             events,
+            pq: options.pq,
         });
-        let router = Router::builder(endpoint)
-            .accept(ALPN, ChatProtocol(inner.clone()))
-            .spawn();
+        let mut router = Router::builder(endpoint);
+        if inner.pq.is_some() {
+            // Registered first, so it wins when the contact offers both.
+            router = router.accept(ALPN_PQ, ChatProtocol(inner.clone()));
+        }
+        let router = router.accept(ALPN, ChatProtocol(inner.clone())).spawn();
         Ok((Self { inner, router }, events_rx))
     }
 
@@ -504,10 +560,10 @@ impl Node {
     async fn dial(&self, addr: EndpointAddr) -> Result<Connection> {
         let peer = addr.id;
         ensure!(self.inner.is_allowed(&peer), "{peer} is not a contact");
-        let conn = timeout(CONNECT_TIMEOUT, self.inner.endpoint.connect(addr, ALPN))
+        let conn = timeout(CONNECT_TIMEOUT, self.inner.open(addr))
             .await
-            .context("the contact did not answer in time")?
-            .context("cannot connect to the contact")?;
+            .context("the contact did not answer in time")??;
+        self.inner.authenticate(&conn, true).await?;
         self.inner.register(&conn).await;
         tokio::spawn(self.inner.clone().serve_files(conn.clone()));
         tokio::spawn({
@@ -526,6 +582,70 @@ impl fmt::Debug for Node {
 }
 
 impl Inner {
+    /// Opens a connection, offering the post-quantum protocol first when on.
+    async fn open(&self, addr: EndpointAddr) -> Result<Connection> {
+        if self.pq.is_none() {
+            return self
+                .endpoint
+                .connect(addr, ALPN)
+                .await
+                .context("cannot connect to the contact");
+        }
+        let options = ConnectOptions::new().with_additional_alpns(vec![ALPN.to_vec()]);
+        let connecting = self
+            .endpoint
+            .connect_with_opts(addr, ALPN_PQ, options)
+            .await
+            .context("cannot connect to the contact")?;
+        connecting.await.context("cannot connect to the contact")
+    }
+
+    /// Runs post-quantum authentication on a fresh connection, before any
+    /// frame is sent or read. Closes the connection when it fails.
+    async fn authenticate(&self, conn: &Connection, dialer: bool) -> Result<()> {
+        let Some(pq) = &self.pq else {
+            return Ok(());
+        };
+        let peer = conn.remote_id();
+        if conn.alpn() != ALPN_PQ {
+            // An older version of Szept: fine, unless this contact has
+            // already proven a post-quantum key.
+            let pinned = pq.pins.lock().unwrap().is_pinned(&peer);
+            if pinned {
+                conn.close(
+                    CLOSE_PQ_AUTH.into(),
+                    b"post-quantum authentication required",
+                );
+                self.emit(Event::SecurityAlert {
+                    peer,
+                    alert: Alert::PqMissing,
+                })
+                .await;
+                bail!("the contact no longer proves its post-quantum key");
+            }
+            return Ok(());
+        }
+        let proven = pq::handshake(conn, &pq.identity, self.endpoint.id(), dialer).await;
+        let checked =
+            proven.and_then(|fingerprint| pq.pins.lock().unwrap().check(&peer, &fingerprint));
+        match checked {
+            Ok(Check::Known | Check::Learned) => Ok(()),
+            Ok(Check::Mismatch) => {
+                conn.close(CLOSE_PQ_AUTH.into(), b"post-quantum key changed");
+                self.emit(Event::SecurityAlert {
+                    peer,
+                    alert: Alert::PqKeyChanged,
+                })
+                .await;
+                bail!("the contact proved a different post-quantum key than before")
+            }
+            Err(err) => {
+                conn.close(CLOSE_PQ_AUTH.into(), b"post-quantum authentication failed");
+                Err(err)
+            }
+        }
+    }
+
     fn is_allowed(&self, peer: &EndpointId) -> bool {
         self.allowed.read().unwrap().contains(peer)
     }
@@ -773,6 +893,10 @@ impl ProtocolHandler for ChatProtocol {
         // The handshake has finished, so the remote key is proven here.
         if !self.0.is_allowed(&conn.remote_id()) {
             conn.close(CLOSE_NOT_A_CONTACT.into(), b"not a contact");
+            return Ok(());
+        }
+        if let Err(err) = self.0.authenticate(&conn, false).await {
+            debug!(peer = %conn.remote_id(), "refused: {err:#}");
             return Ok(());
         }
         self.0.register(&conn).await;

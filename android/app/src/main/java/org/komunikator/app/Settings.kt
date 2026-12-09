@@ -71,6 +71,8 @@ fun SettingsDialog(
     onWalletToggle: () -> Unit,
     onWalletRestore: () -> Unit,
     onWalletNodes: () -> Unit,
+    network: uniffi.komunikator_ffi.NetworkSettings?,
+    onSaveNetwork: (List<String>, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -264,6 +266,8 @@ fun SettingsDialog(
                     onRestore = onWalletRestore,
                     onNodes = onWalletNodes,
                 )
+                WalletLockSettings(appearance)
+                NetworkSettingsSection(network, onSaveNetwork)
 
                 Text(t("Archiwum"), style = MaterialTheme.typography.titleSmall)
                 Text(
@@ -367,6 +371,69 @@ private fun NfcSettings(appearance: Appearance) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+/** Sending XNO asks for the screen lock first. */
+@Composable
+private fun WalletLockSettings(appearance: Appearance) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = appearance.walletLock,
+                onValueChange = appearance::chooseWalletLock,
+                role = Role.Checkbox,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = appearance.walletLock, onCheckedChange = null)
+        Text(t("Wysyłka XNO wymaga blokady ekranu"), modifier = Modifier.padding(start = 8.dp))
+    }
+    Text(
+        t("Przed wysłaniem pieniędzy telefon poprosi o PIN, wzór albo odcisk palca. Działa, gdy telefon ma ustawioną blokadę ekranu."),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** Own relay servers and the relay-only mode. */
+@Composable
+private fun NetworkSettingsSection(
+    network: uniffi.komunikator_ffi.NetworkSettings?,
+    onSave: (List<String>, Boolean) -> Unit,
+) {
+    var relays by remember(network) { mutableStateOf(network?.relays.orEmpty().joinToString("\n")) }
+    var relayOnly by remember(network) { mutableStateOf(network?.relayOnly ?: false) }
+    Text(t("Sieć"), style = MaterialTheme.typography.titleSmall)
+    Text(
+        t("Przekaźniki pomagają się połączyć, gdy bezpośrednie połączenie jest niemożliwe. Widzą, kto łączy się z kim, nigdy treści. Możesz postawić własny (iroh-relay). Zmiany działają po ponownym uruchomieniu Szeptu."),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedTextField(
+        value = relays,
+        onValueChange = { relays = it },
+        label = { Text(t("Własne przekaźniki (https://…, jeden w wierszu)")) },
+        placeholder = { Text(t("puste = publiczne")) },
+        modifier = Modifier.fillMaxWidth(),
+        minLines = 1,
+        maxLines = 4,
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = relayOnly, onValueChange = { relayOnly = it }, role = Role.Checkbox),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = relayOnly, onCheckedChange = null)
+        Text(
+            t("Tylko przez przekaźnik (kontakty nie poznają Twojego adresu IP)"),
+            modifier = Modifier.padding(start = 8.dp),
+        )
+    }
+    OutlinedButton(onClick = {
+        onSave(relays.lines().map { it.trim() }.filter { it.isNotEmpty() }, relayOnly)
+    }) { Text(t("Zapisz ustawienia sieci")) }
 }
 
 /** Screen privacy: no screenshots, recordings or preview in recent apps. */

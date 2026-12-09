@@ -24,7 +24,8 @@ use std::{
 use anyhow::{Context, anyhow, bail, ensure};
 use komunikator_core::{
     Contacts, Content, EndpointAddr, EndpointId, FileOffer, GroupId, GroupInfo, Groups, Identity,
-    Member, MessageId, Network, Node, Outgoing, Post, Signal, contacts, files, groups, identity,
+    Member, MessageId, Network, Node, Options, Outgoing, Pins, Post, PqConfig, PqIdentity,
+    RelayUrl, Signal, contacts, files, groups, identity, pq,
     protocol::{MAX_AVATAR_LEN, MAX_GROUP_MEMBERS, MAX_MEDIA_SIZE, is_code, is_name},
 };
 use komunikator_nano::{Account, Seed, format_xno, hex, parse_xno};
@@ -228,6 +229,38 @@ pub enum ChatEvent {
     },
     /// The wallet's balance may have changed: read it again.
     WalletChanged,
+    /// A connection with `peer` was refused because they could not prove
+    /// the post-quantum key remembered for them. Warn the person: someone may
+    /// be impersonating the contact. `reason` is "key_changed" (a different
+    /// key than before) or "key_missing" (the old protocol, after a key was
+    /// proven). See [`App::security`].
+    SecurityAlert {
+        peer: String,
+        reason: String,
+    },
+}
+
+/// How well a contact's identity is proven.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ContactSecurity {
+    /// "verified": a post-quantum key, checked in person with the safety
+    /// number; "post_quantum": a post-quantum key, not checked yet;
+    /// "classic": only Ed25519 so far (an older version, or not connected
+    /// since this version).
+    pub level: String,
+    /// 60 digits in 12 groups of 5, the same on both devices. Compare it in
+    /// person or on a call, then call [`App::set_contact_verified`].
+    pub safety_number: String,
+}
+
+/// Which relay servers the node uses. Takes effect after a restart.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct NetworkSettings {
+    /// Our own relay servers (`https://…`). Empty: the public ones.
+    pub relays: Vec<String>,
+    /// Reach contacts only through relays, so they never learn our IP
+    /// address. Slower.
+    pub relay_only: bool,
 }
 
 /// A file just offered to a contact or a group.
@@ -500,6 +533,8 @@ pub(crate) struct Shared {
     peer_wallets: Mutex<BTreeMap<String, String>>,
     /// Wakes the wallet up to receive at once.
     pub(crate) wallet_kick: Arc<Notify>,
+    /// Our ML-DSA key and the ones contacts proved (post-quantum).
+    pub(crate) pq: PqConfig,
 }
 
 impl Shared {
@@ -584,6 +619,7 @@ impl Shared {
     }
 
     pub(crate) fn forget(&self, peer: &EndpointId) {
+        let _ = self.pq.pins.lock().unwrap().remove(peer);
         let _ = fs::remove_file(self.avatar_file(peer));
         self.store_peer_wallet(peer, None);
         let mut names = self.names.lock().unwrap();
@@ -669,6 +705,36 @@ pub(crate) fn names_path(data_dir: &Path) -> PathBuf {
     data_dir.join("names.json")
 }
 
+pub(crate) fn network_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("network.json")
+}
+
+fn load_network(data_dir: &Path) -> NetworkSettings {
+    fs::read(network_path(data_dir))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or(NetworkSettings {
+            relays: Vec::new(),
+            relay_only: false,
+        })
+}
+
+/// Parses relay addresses; only `https://` is accepted.
+fn parse_relays(relays: &[String]) -> anyhow::Result<Vec<RelayUrl>> {
+    relays
+        .iter()
+        .map(|text| text.trim())
+        .filter(|text| !text.is_empty())
+        .map(|text| {
+            ensure!(
+                text.starts_with("https://"),
+                "a relay address must start with https://"
+            );
+            RelayUrl::from_str(text).map_err(|err| anyhow!("invalid relay address {text}: {err}"))
+        })
+        .collect()
+}
+
 pub(crate) fn my_name_path(data_dir: &Path) -> PathBuf {
     data_dir.join("name.txt")
 }
@@ -721,6 +787,10 @@ impl App {
             .unwrap_or_default();
         let wallet = wallet::State::load(&data_dir)?;
         let peer_wallets = wallet::load_peers(&data_dir);
+        let pq = PqConfig {
+            identity: Arc::new(PqIdentity::from_identity(&identity)?),
+            pins: Arc::new(Mutex::new(Pins::load(&pq::default_path(&data_dir))?)),
+        };
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("szept")
@@ -754,6 +824,7 @@ impl App {
                 wallet: Mutex::new(wallet),
                 peer_wallets: Mutex::new(peer_wallets),
                 wallet_kick: Arc::new(Notify::new()),
+                pq,
             }),
             identity,
         }))
@@ -885,15 +956,74 @@ impl App {
             .map(str::to_owned)
     }
 
+    /// How well the identity of `id` (a contact or a group member) is
+    /// proven, and the safety number to compare with them.
+    pub fn security(&self, id: String) -> Result<ContactSecurity> {
+        let peer = parse_id(&id)?;
+        let pin = self.shared.pq.pins.lock().unwrap().get(&peer);
+        let level = match pin {
+            Some(pin) if pin.verified => "verified",
+            Some(_) => "post_quantum",
+            None => "classic",
+        };
+        Ok(ContactSecurity {
+            level: level.to_owned(),
+            safety_number: pq::safety_number(
+                &self.identity.id(),
+                &self.shared.pq.identity.fingerprint(),
+                &peer,
+                pin.as_ref().map(|pin| &pin.fingerprint),
+            ),
+        })
+    }
+
+    /// Marks the post-quantum key of `id` as checked in person (the safety
+    /// numbers matched), or takes that back. Fails while the contact has not
+    /// proven a post-quantum key.
+    pub fn set_contact_verified(&self, id: String, verified: bool) -> Result<()> {
+        let peer = parse_id(&id)?;
+        self.shared
+            .pq
+            .pins
+            .lock()
+            .unwrap()
+            .set_verified(&peer, verified)?;
+        Ok(())
+    }
+
+    /// The relay settings saved on this device.
+    pub fn network_settings(&self) -> NetworkSettings {
+        load_network(&self.shared.data_dir)
+    }
+
+    /// Saves relay settings. They take effect the next time the app goes
+    /// online (after [`App::stop`] and [`App::start`], or a restart).
+    pub fn set_network_settings(&self, relays: Vec<String>, relay_only: bool) -> Result<()> {
+        let parsed = parse_relays(&relays)?;
+        let settings = NetworkSettings {
+            relays: parsed.iter().map(ToString::to_string).collect(),
+            relay_only,
+        };
+        save_json(&network_path(&self.shared.data_dir), &settings)?;
+        Ok(())
+    }
+
     /// Goes online and reports everything that happens to `listener`.
     pub fn start(&self, listener: Arc<dyn EventListener>) -> Result<()> {
         let mut running = self.running.lock().unwrap();
         if running.is_some() {
             return Ok(());
         }
+        let settings = load_network(&self.shared.data_dir);
+        let options = Options {
+            pq: Some(self.shared.pq.clone()),
+            // A damaged setting falls back to the public relays.
+            relays: parse_relays(&settings.relays).unwrap_or_default(),
+            relay_only: settings.relay_only,
+        };
         let (node, events) =
             self.runtime
-                .block_on(Node::spawn(&self.identity, [], self.network))?;
+                .block_on(Node::spawn_with(&self.identity, [], self.network, options))?;
         self.shared.allowed.lock().unwrap().clear();
         self.shared.sync_allowed(&node);
         let (commands, commands_rx) = mpsc::unbounded_channel();

@@ -251,6 +251,66 @@ fn leave_group(app: AppHandle, shared: State<'_, Shared>, group: String) -> Comm
     Ok(())
 }
 
+#[derive(Serialize)]
+struct SecurityView {
+    /// "verified", "post_quantum" or "classic".
+    level: String,
+    safety_number: String,
+}
+
+/// How well a contact's identity is proven, and the safety number to compare.
+#[tauri::command]
+fn contact_security(shared: State<'_, Shared>, peer: String) -> CommandResult<SecurityView> {
+    let security = shared.core().security(peer).map_err(failed)?;
+    Ok(SecurityView {
+        level: security.level,
+        safety_number: security.safety_number,
+    })
+}
+
+/// Marks a contact's post-quantum key as checked in person, or takes it back.
+#[tauri::command]
+fn set_contact_verified(
+    app: AppHandle,
+    shared: State<'_, Shared>,
+    peer: String,
+    verified: bool,
+) -> CommandResult<()> {
+    shared
+        .core()
+        .set_contact_verified(peer.clone(), verified)
+        .map_err(failed)?;
+    notify_changed(&app, peer, "other");
+    Ok(())
+}
+
+/// The relay settings. They take effect after a restart.
+#[tauri::command]
+fn network_settings(shared: State<'_, Shared>) -> komunikator_ffi::NetworkSettings {
+    shared.core().network_settings()
+}
+
+#[tauri::command]
+fn set_network_settings(
+    shared: State<'_, Shared>,
+    relays: Vec<String>,
+    relay_only: bool,
+) -> CommandResult<()> {
+    shared
+        .core()
+        .set_network_settings(relays, relay_only)
+        .map_err(failed)
+}
+
+/// A refused connection, for the warning in the contact list.
+#[derive(Clone, Serialize)]
+struct SecurityAlert {
+    peer: String,
+    alias: String,
+    /// "key_changed" or "key_missing".
+    reason: String,
+}
+
 /// Gives a contact the new identifier they got after reinstalling Szept,
 /// and carries the conversation over to it.
 #[tauri::command]
@@ -1183,6 +1243,19 @@ impl EventListener for Listener {
             ChatEvent::Connected { peer } | ChatEvent::Disconnected { peer } => {
                 notify_changed(&self.app, peer, "other");
             }
+            ChatEvent::SecurityAlert { peer, reason } => {
+                let alias = alias_of(&shared, &peer).unwrap_or_else(|| peer.clone());
+                let _ = self.app.emit_to(
+                    "main",
+                    "security-alert",
+                    SecurityAlert {
+                        peer: peer.clone(),
+                        alias,
+                        reason,
+                    },
+                );
+                notify_changed(&self.app, peer, "other");
+            }
             ChatEvent::AvatarChanged { peer } | ChatEvent::NameChanged { peer } => {
                 notify_changed(&self.app, peer, "other");
             }
@@ -1655,6 +1728,10 @@ fn main() {
             update_group,
             leave_group,
             update_contact_key,
+            contact_security,
+            set_contact_verified,
+            network_settings,
+            set_network_settings,
             send_sticker,
             react,
             export_archive,

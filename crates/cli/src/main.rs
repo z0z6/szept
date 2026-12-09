@@ -6,14 +6,15 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use komunikator_core::{
-    Contacts, EndpointAddr, EndpointId, Event, FileOffer, Identity, Media, MessageId, Network,
-    Node, Outgoing, Post, contacts, identity,
+    Alert, Contacts, EndpointAddr, EndpointId, Event, FileOffer, Identity, Media, MessageId,
+    Network, Node, Options, Outgoing, Pins, Post, PqConfig, PqIdentity, contacts, identity, pq,
 };
 use tokio::{sync::mpsc, task::JoinHandle};
 
@@ -120,7 +121,8 @@ async fn run(cli: Cli) -> Result<()> {
         } => {
             let identity = load_identity(&identity_path)?;
             let contacts = Contacts::load(&contacts_path)?;
-            chat(&identity, &contacts, &alias, local, direct).await?;
+            let pins = Pins::load(&pq::default_path(&data_dir))?;
+            chat(&identity, &contacts, pins, &alias, local, direct).await?;
         }
     }
     Ok(())
@@ -136,6 +138,7 @@ fn load_identity(path: &Path) -> Result<Identity> {
 async fn chat(
     identity: &Identity,
     contacts: &Contacts,
+    pins: Pins,
     alias: &str,
     local: bool,
     direct: Option<SocketAddr>,
@@ -149,7 +152,16 @@ async fn chat(
         Network::Public
     };
     let known = contacts.iter().map(|(_, id)| id);
-    let (node, mut events) = Node::spawn(identity, known, network).await?;
+    // Contacts also prove an ML-DSA-65 key (post-quantum), remembered in
+    // pq_keys.json next to the address book.
+    let options = Options {
+        pq: Some(PqConfig {
+            identity: Arc::new(PqIdentity::from_identity(identity)?),
+            pins: Arc::new(Mutex::new(pins)),
+        }),
+        ..Options::default()
+    };
+    let (node, mut events) = Node::spawn_with(identity, known, network, options).await?;
 
     if local {
         println!("Tryb lokalny. Twoje adresy dla opcji --direct:");
@@ -280,6 +292,16 @@ async fn chat(
                     | Event::Left { .. }
                     | Event::Name { .. }
                     | Event::Wallet { .. } => {}
+                    Event::SecurityAlert { peer: who, alert } => {
+                        let why = match alert {
+                            Alert::PqKeyChanged => "przedstawił inny klucz postkwantowy niż wcześniej",
+                            Alert::PqMissing => "nie potwierdził klucza postkwantowego, choć robił to wcześniej",
+                        };
+                        println!(
+                            "  ! UWAGA: {} {why}. Połączenie odrzucone – ktoś może się podszywać.",
+                            name(contacts, &who)
+                        );
+                    }
                 }
             }
             _ = retry.tick() => {
