@@ -1,85 +1,26 @@
-Szept – etap 2 planu bezpieczeństwa (część bez nowych zależności).
-Skopiuj zawartość folderu szept/ do repo, nadpisując pliki. Żaden plik nie jest usuwany.
-Cargo.lock bez zmian – nie dochodzi żadna biblioteka.
+Szept – poprawka zależności po nowych ostrzeżeniach RustSec (listopad–grudzień 2026).
+Skopiuj zawartość folderu szept/ do repo, nadpisując pliki.
 
-CO SIĘ ZMIENIA
-1. Postkwantowa tożsamość kontaktów: ML-DSA-65 (FIPS 204) obok Ed25519 (crates/core/src/pq.rs).
-   - Nowy protokół komunikator/chat/1: zaraz po TLS obie strony podpisują ML-DSA wartość
-     z eksportera TLS tej sesji, swoją rolę i oba identyfikatory (podpisu nie da się przenieść).
-   - Klucz kontaktu zapamiętywany przy pierwszym połączeniu (pq_keys.json). Inny klucz później
-     albo powrót do starego protokołu po dowiedzionym kluczu = odrzucenie połączenia + ostrzeżenie
-     (Android: okno „Uwaga”, komputer: okno ostrzeżenia, terminal: komunikat „UWAGA”).
-   - Zgodność: ze starszymi wersjami (komunikator/chat/0) Szept łączy się jak dotąd, dopóki kontakt
-     nie dowiódł klucza PQ. Wybór protokołu negocjuje QUIC (ALPN), bez dodatkowych rund.
-   - Klucz ML-DSA wyprowadzony z ziarna Ed25519 (BLAKE3 derive_key): brak nowego pliku z kluczem,
-     archiwa i przywracanie bez zmian.
-2. Numer bezpieczeństwa: 12 grup po 5 cyfr z obu kluczy obu stron. Android: menu kontaktu ⋮ →
-   „Bezpieczeństwo”; komputer: przycisk 🛡 przy kontakcie. „Numery się zgadzają” oznacza kontakt
-   jako zweryfikowany.
-3. Własny przekaźnik iroh i tryb „tylko przez przekaźnik” (kontakty nie poznają adresu IP):
-   Android i komputer → Ustawienia → Sieć. Zapis w network.json, działa po ponownym uruchomieniu.
-4. Android: wysyłka XNO wymaga blokady ekranu (PIN/wzór/odcisk) – ustawienie, domyślnie włączone.
-   Na komputerze bez zmian (brak systemowego potwierdzenia bez nowej biblioteki).
-5. 26 nowych tekstów w 11 językach (592/592), README i SECURITY.md zaktualizowane.
+[ZMIENIONY] Cargo.lock
+[ZMIENIONY] deny.toml
 
-PLIKI
-[ZMIENIONY] README.md
-[ZMIENIONY] SECURITY.md
-[ZMIENIONY] android/app/src/main/java/org/komunikator/app/MainActivity.kt
-[ZMIENIONY] android/app/src/main/java/org/komunikator/app/Messenger.kt
-[ZMIENIONY] android/app/src/main/java/org/komunikator/app/Security.kt
-[ZMIENIONY] android/app/src/main/java/org/komunikator/app/Settings.kt
-[ZMIENIONY] android/app/src/main/java/org/komunikator/app/Themes.kt
-[ZMIENIONY] android/app/src/main/java/org/komunikator/app/Wallet.kt
-[ZMIENIONY] android/app/src/main/res/raw/i18n_ar.json
-[ZMIENIONY] android/app/src/main/res/raw/i18n_de.json
-[ZMIENIONY] android/app/src/main/res/raw/i18n_en.json
-[ZMIENIONY] android/app/src/main/res/raw/i18n_es.json
-[ZMIENIONY] android/app/src/main/res/raw/i18n_fr.json
-[ZMIENIONY] android/app/src/main/res/raw/i18n_hi.json
-[ZMIENIONY] android/app/src/main/res/raw/i18n_ja.json
-[ZMIENIONY] android/app/src/main/res/raw/i18n_pt.json
-[ZMIENIONY] android/app/src/main/res/raw/i18n_ru.json
-[ZMIENIONY] android/app/src/main/res/raw/i18n_zh.json
-[ZMIENIONY] crates/cli/src/main.rs
-[ZMIENIONY] crates/core/src/lib.rs
-[ZMIENIONY] crates/core/src/node.rs
-[ZMIENIONY] crates/core/src/protocol.rs
-[ZMIENIONY] crates/desktop/src/main.rs
-[ZMIENIONY] crates/desktop/ui/i18n-data.js
-[ZMIENIONY] crates/desktop/ui/index.html
-[ZMIENIONY] crates/desktop/ui/main.js
-[ZMIENIONY] crates/desktop/ui/style.css
-[ZMIENIONY] crates/ffi/src/engine.rs
-[ZMIENIONY] crates/ffi/src/lib.rs
-[ZMIENIONY] i18n/ar.json
-[ZMIENIONY] i18n/de.json
-[ZMIENIONY] i18n/en.json
-[ZMIENIONY] i18n/es.json
-[ZMIENIONY] i18n/fr.json
-[ZMIENIONY] i18n/hi.json
-[ZMIENIONY] i18n/ja.json
-[ZMIENIONY] i18n/pl.json
-[ZMIENIONY] i18n/pt.json
-[ZMIENIONY] i18n/ru.json
-[ZMIENIONY] i18n/zh.json
-[NOWY]      crates/core/src/pq.rs
-[NOWY]      crates/core/tests/pq.rs
+Ta sama przyczyna co w Bastionie (serde_json 1.0.154) plus trzy podatności, które job „cargo-deny”
+zgłaszał w Szepcie. Wszystkie podniesienia w obrębie tej samej linii semver:
+  serde_json        1.0.154 -> 1.0.157  (RUSTSEC-2026-0649, -0650, -0659)
+  url               2.5.8   -> 2.5.9    (RUSTSEC-2026-0592, przepełnienie stosu w Url::origin)
+  form_urlencoded   1.2.2   -> 1.2.3    (wymagane przez url 2.5.9)
+  cookie            0.18.2  -> 0.18.3   (RUSTSEC-2026-0594)
+  curve25519-dalek  5.0.0   -> 5.1.0    (RUSTSEC-2026-0620, błąd backendu AVX-512)
+  serde, serde_core, serde_derive  1.0.229 -> 1.0.230  (1.0.229 wycofana – yanked)
+  pin-project-lite  0.2.17  -> 0.2.19   (0.2.17 wycofana – yanked)
+deny.toml: jawne unmaintained/unsound = "workspace" – ostrzeżenia o nieutrzymywanych crate'ach
+w zależnościach pośrednich Tauri (GTK, D-Bus) nie blokują joba; podatności blokują zawsze.
 
-WAŻNE PRZED SCALENIEM
-- Kod NIE był kompilowany (brak toolchaina 1.97.1 w środowisku, w którym powstał). Sprawdzone:
-  rustfmt (CI ma cargo fmt --check), API aws-lc-rs 1.19 (ML-DSA, stabilne – bez funkcji unstable)
-  i iroh 1.5 (connect_with_opts + with_additional_alpns, export_keying_material, RelayMode::custom,
-  clear_ip_transports) sprawdzone w ich źródłach z crates.io, JS przez node --check.
-- Wrzuć jako pull request i poczekaj na CI. Błędy kompilacji, jeśli będą, przyślij – poprawię.
-- Nowe testy: crates/core/tests/pq.rs (4 testy na prawdziwych węzłach: obie strony z PQ,
-  zmieniony klucz odrzucony, starsza wersja działa, powrót do starego protokołu odrzucony)
-  i crates/core/src/pq.rs (5 testów jednostkowych).
-- Sprawdź ręcznie na dwóch urządzeniach z nową wersją: po połączeniu „Bezpieczeństwo” pokazuje
-  „Klucz postkwantowy … jeszcze niesprawdzony”, a numery na obu urządzeniach są identyczne.
-- Zgodność wsteczna: wersja z tą paczką rozmawia ze starszą, ale gdy kontakt raz połączy się nową
-  wersją, powrót do starszej zostanie odrzucony (to celowe – ochrona przed wymuszeniem).
+Sprawdzone przed wysłaniem:
+- sumy kontrolne wszystkich 699 crate'ów zgodne z crates.io, brak wycofanych wersji;
+- wszystkie 169 zależności od podniesionych crate'ów spełniają wymagania wersji;
+- skan bazą RustSec (stan z 9.12.2026): 0 podatności; zostają tylko ostrzeżenia „unmaintained”
+  (basic-toml, chrono, proc-macro-error, zbus_names, zvariant) i „unsound” (glib 0.18) w zależnościach
+  pośrednich Tauri/GTK.
 
-CZEGO TU NIE MA (wymaga nowych bibliotek, więc pull requestów z CI)
-- ratchet nad transportem (OpenMLS albo libsignal), szyfrowana historia (SQLCipher),
-  magazyn kluczy systemu na komputerze (keyring), przenoszenie odcisku ML-DSA w kodzie QR i NFC.
+Uwaga: Dependabot może wkrótce otworzyć własne PR-y z tymi aktualizacjami – wtedy wystarczy jedno z dwojga.

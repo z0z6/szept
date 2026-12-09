@@ -8,6 +8,12 @@ all-features = true
 version = 2
 # Wycofane (yanked) wersje crate'ów nie wchodzą do builda.
 yanked = "deny"
+# Ostrzeżenia „unmaintained” i „unsound” blokują tylko bezpośrednie zależności Szeptu
+# (domyślne w cargo-deny 0.22 – zapisane jawnie, żeby zmiana domyślnych tego nie ruszyła).
+# Pośrednie (dziś: GTK, D-Bus i narzędzia buildu przez Tauri) zgłasza `cargo deny`,
+# ale ich nie da się wymienić bez zmiany Tauri – podatności blokują zawsze.
+unmaintained = "workspace"
+unsound = "workspace"
 # Każdy wyjątek: identyfikator RUSTSEC i powód, dlaczego Szept nie jest podatny.
 ignore = []
 
