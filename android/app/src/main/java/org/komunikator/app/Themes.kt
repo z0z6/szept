@@ -137,6 +137,16 @@ fun colorSchemeOf(theme: Theme, dark: Boolean): ColorScheme {
     )
 }
 
+/** Sending XNO asks for the screen lock first (see [Appearance.walletLock]). */
+private const val KEY_WALLET_LOCK = "wallet_lock"
+
+/**
+ * The wallet-lock setting, read without an [Appearance] at hand (the send
+ * dialog has only a context). Same preferences file and key as [Appearance].
+ */
+fun walletLockEnabled(context: Context): Boolean =
+    context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getBoolean(KEY_WALLET_LOCK, true)
+
 /**
  * The person's choice of theme and brightness, kept on the phone only.
  * Changes redraw every screen at once.
@@ -333,10 +343,5 @@ class Appearance(context: Context) {
         const val KEY_LANGUAGE = "language"
         const val KEY_NFC_CONFIRM = "nfc_confirm_code"
         const val KEY_SCREEN_SECURE = "screen_secure"
-        const val KEY_WALLET_LOCK = "wallet_lock"
-
-        /** The wallet-lock setting, read without an [Appearance] at hand. */
-        fun walletLock(context: Context): Boolean =
-            context.getSharedPreferences("appearance", Context.MODE_PRIVATE).getBoolean(KEY_WALLET_LOCK, true)
     }
 }

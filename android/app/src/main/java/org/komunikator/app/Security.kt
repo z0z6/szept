@@ -72,7 +72,7 @@ fun rememberScreenLockGate(): (String, () -> Unit) -> Unit {
             // Deprecated in favour of BiometricPrompt, which needs a new
             // dependency; this works the same on every Android version.
             @Suppress("DEPRECATION")
-            val intent = if (Appearance.walletLock(context)) {
+            val intent = if (walletLockEnabled(context)) {
                 keyguard?.createConfirmDeviceCredentialIntent(t("Potwierdź wysyłkę XNO"), description)
             } else {
                 null
